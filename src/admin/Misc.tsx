@@ -129,7 +129,7 @@ function SettingBlock({ k, data, onSaved }: { k: SettingsKey; data: SettingsData
       <summary>{SETTING_TITLES[k]} <span class="muted small">{a.status === "saving" ? "Saving…" : a.status === "saved" ? "Saved" : a.error}</span></summary>
       {k === "cv" ? (
         <div class="fields">
-          <p>{a.value.fileKey ? <>Current CV: <a href={`/media/${String(a.value.fileKey)}`} target="_blank" rel="noopener">open the PDF</a></> : "No CV uploaded yet."}</p>
+          <p>{a.value.fileKey ? <>Current CV: <a href={`/preview/media/${String(a.value.fileKey)}`} target="_blank" rel="noopener">open the PDF</a></> : "No CV uploaded yet."}</p>
           <label class="upload"><input type="file" accept="application/pdf" onChange={onCv} /><span>Upload CV (PDF)</span></label>
           {Boolean(a.value.fileKey) && <button type="button" class="mini danger" onClick={() => a.setValue({ ...a.value, fileKey: "" })}>Remove CV</button>}
         </div>

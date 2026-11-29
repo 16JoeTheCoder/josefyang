@@ -16,9 +16,9 @@ const mode = Astro.locals.mode;
 interface Props { settings: SiteSettings; hub: HubCopy; rec: GameRecord }
 const { settings, hub, rec } = Astro.props;
 const g = rec.game;
-const posts = await hubPosts(env.DB, mode, { game: rec.slug, limit: 20 });
+const posts = await hubPosts(env.DB, mode, { game: rec.slug, limit: 20, gameHost: env.GAME_HOST || undefined, siteUrl: env.SITE_URL || undefined });
 const play = isPlayUrl(g.url);
-const base = mediaBase(env.MEDIA_BASE_URL);
+const base = mediaBase(env.MEDIA_BASE_URL, Astro.locals.mode);
 const trailerSrc = g.trailer.mediaId && g.trailer.key && g.trailer.original ? `${base}/${g.trailer.key}/${g.trailer.original}` : "";
 const shots = g.screenshots;
 const android = g.platforms.android;

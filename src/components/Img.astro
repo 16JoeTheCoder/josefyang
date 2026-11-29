@@ -17,7 +17,7 @@ interface Props {
   editPath?: string;
 }
 const { v, f, sizes = "100vw", eager = false, class: cls = "", ratio, grey = false, emptyLabel = true, editPath } = Astro.props;
-const base = mediaBase(env.MEDIA_BASE_URL);
+const base = mediaBase(env.MEDIA_BASE_URL, Astro.locals.mode);
 const path = Astro.locals.mode === "draft" ? editPath : undefined;
 const has = !!(v && v.mediaId && v.key);
 const mode = v?.mode ?? "fill";

@@ -33,7 +33,8 @@ export async function exportProject(doc: { slug: string; meta: unknown; sections
   download(new Blob([zipSync(out) as BlobPart], { type: "application/zip" }), `${doc.slug}.zip`);
 }
 
-interface Loaded { name: string; check: PackCheck; files: Record<string, Uint8Array>; existing: BuildRec | null }
+/** `target` is the authoritative id + draft revision captured when the dry run was checked; the commit uses exactly it. */
+interface Loaded { name: string; check: PackCheck; files: Record<string, Uint8Array>; existing: BuildRec | null; target: { id: string; updatedAt: number } | null }
 type Step = { file: string; state: "wait" | "busy" | "done" | "fail"; note?: string };
 
 function readZip(data: Uint8Array): { entries: { name: string; size: number }[]; files: Record<string, Uint8Array> } {
@@ -67,7 +68,10 @@ export function ImportProject({ builds, onOpen, onChanged }: { builds: BuildRec[
       const check = checkPack(entries, json);
       const all = [...new Set([...pre, ...check.problems])];
       if (all.length || !check.pack) return setErrs(all.length ? all : ["This does not look like a project pack."]);
-      setLoaded({ name: file.name, check, files, existing: builds.find((b) => b.slug === check.pack!.slug) ?? null });
+      const listed = builds.find((b) => b.slug === check.pack!.slug) ?? null;
+      // Read the target fresh: the dry run is approved against this exact revision, never a later refresh.
+      const existing = listed ? await api<BuildRec>("GET", `builds/${listed.id}`) : null;
+      setLoaded({ name: file.name, check, files, existing, target: existing ? { id: existing.id, updatedAt: existing.updatedAt } : null });
     } catch {
       setErrs(["That file could not be opened as a zip."]);
     }
@@ -81,8 +85,14 @@ export function ImportProject({ builds, onOpen, onChanged }: { builds: BuildRec[
     setSteps(used.map((file) => ({ file, state: "wait" as const })));
     const set = (file: string, state: Step["state"], note?: string) => setSteps((s) => s.map((x) => (x.file === file ? { ...x, state, note } : x)));
     const map: Record<string, UploadedMedia> = {};
-    let createdId: string | null = null;
+    const target = loaded.target;
     try {
+      // Reject a stale review before uploading anything (the server checks the same token again at commit).
+      if (target) {
+        const now = await api<BuildRec>("GET", `builds/${target.id}`);
+        if (now.updatedAt !== target.updatedAt) throw new Error("This project changed after you checked the pack. Nothing was imported. Check the pack again.");
+      }
+      // Uploads are staged: private until a publish uses them, so a failed or retried import exposes nothing.
       for (const name of used) {
         set(name, "busy");
         try {
@@ -98,21 +108,15 @@ export function ImportProject({ builds, onOpen, onChanged }: { builds: BuildRec[
       }
       const doc = docFromPack(pack, map);
       if (doc.problems.length) throw new Error(doc.problems[0]);
-      let id = loaded.existing?.id;
-      if (!id) {
-        const title = ((pack.meta.title as { value?: string } | undefined)?.value || pack.slug).slice(0, 40);
-        const r = await api<{ id: string }>("POST", "builds", { title, templateId: "build-default" });
-        id = createdId = r.id;
-      }
-      const cur = await api<BuildRec>("GET", `builds/${id}`);
-      const r = await api<{ problems: { label: string; message: string }[] }>("PATCH", `builds/${id}`, { doc: { slug: doc.slug, meta: doc.meta, sections: doc.sections }, updatedAt: cur.updatedAt });
-      await refreshMedia();
-      await onChanged();
-      toast(`${loaded.existing ? "Updated the draft of" : "Imported"} "${pack.slug}" as a draft.${r.problems.length ? ` ${r.problems.length} thing${r.problems.length === 1 ? "" : "s"} to fix before publishing.` : ""}`);
+      // One commit: update against the reviewed revision, or create on the pack's address (a racing writer gets a clear 409).
+      const r = await api<{ id: string; created: boolean; problems: { label: string; message: string }[] }>("POST", "builds/import",
+        { doc: { slug: doc.slug, meta: doc.meta, sections: doc.sections }, target });
+      // Committed. Anything after this is a refresh: a failure here must never undo the saved draft.
+      const msg = `${r.created ? "Imported" : "Updated the draft of"} "${pack.slug}" as a draft.${r.problems.length ? ` ${r.problems.length} thing${r.problems.length === 1 ? "" : "s"} to fix before publishing.` : ""}`;
       setLoaded(null);
-      onOpen(id);
+      try { await refreshMedia(); await onChanged(); toast(msg); onOpen(r.id); }
+      catch { toast(`${msg} The list could not refresh; reload the admin to see it.`); }
     } catch (x) {
-      if (createdId) await api("DELETE", `builds/${createdId}`).catch(() => undefined);
       setErrs([x instanceof Error ? x.message : isApiError(x) ? x.error : "Import failed"]);
       await refreshMedia().catch(() => undefined);
     } finally { setBusy(false); }

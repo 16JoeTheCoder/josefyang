@@ -59,7 +59,9 @@ describe("singular catalog host", () => {
   it("shares assets and public APIs, hides admin and preview, 404s the portfolio", () => {
     for (const p of ["/_astro/x.css", "/fonts/a.woff2", "/media/m/ab/480.webp", "/api/public/v1/posts", "/favicon.svg", "/robots.txt", "/granite.webp"]) expect(cat(p), p).toEqual({ kind: "pass" });
     for (const p of ["/admin", "/admin/x", "/preview/games", "/api/admin/games"]) expect(cat(p), p).toEqual({ kind: "notfound" });
-    for (const p of ["/builds/chronos", "/devlog/foo", "/a/b", "/devlog/rss.xml", "/builds/x/a.png"]) expect(cat(p), p).toEqual({ kind: "notfound" });
+    for (const p of ["/builds/chronos", "/a/b", "/devlog/rss.xml", "/devlog/a/b", "/builds/x/a.png"]) expect(cat(p), p).toEqual({ kind: "notfound" });
+    // Phase 2: /devlog/<slug> on the catalog host is the canonical of a game-only post (the page 404s or 301s the rest).
+    expect(cat("/devlog/foo")).toEqual({ kind: "rewrite", to: "/hub/devlog/foo" });
     // Astro.rewrite("/404") for an unknown game must not loop back into the catalog.
     expect(cat("/404")).toEqual({ kind: "pass" });
   });
@@ -109,3 +111,10 @@ describe("cookies", () => {
   });
 });
 
+describe("Phase 2 game-only articles on main", () => {
+  it("sends the internal /hub/devlog/<slug> to the catalog host and keeps the local lane", () => {
+    expect(routeRequest({ pathname: "/hub/devlog/ring", search: "?a=1", method: "GET", gameHost: "game.example.test", host: "josefyang.com" }))
+      .toEqual({ kind: "redirect", location: "https://game.example.test/devlog/ring?a=1" });
+    expect(routeRequest({ pathname: "/hub/devlog/ring", search: "", method: "GET", host: "localhost" })).toEqual({ kind: "pass" });
+  });
+});

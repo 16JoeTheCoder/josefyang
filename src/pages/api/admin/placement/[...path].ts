@@ -56,7 +56,7 @@ async function publishOrder(ctx: Ctx) {
     pub.meta.homeOrder = d.homeOrder ?? 1;
     // If nothing else differs, store the draft text itself so the build does not show "unpublished changes" afterwards.
     const same = canon(parse(r.draft_json, {})) === canon(pub);
-    return [db().prepare("UPDATE builds SET published_json = ?, featured = ?, home_order = ? WHERE id = ?").bind(same ? r.draft_json : JSON.stringify(pub), d.featured ? 1 : 0, d.homeOrder ?? 1, r.id)];
+    return [db().prepare("UPDATE builds SET published_json = ?, featured = ?, home_order = ?, live_gen = live_gen + 1 WHERE id = ?").bind(same ? r.draft_json : JSON.stringify(pub), d.featured ? 1 : 0, d.homeOrder ?? 1, r.id)];
   });
   if (stmts.length) await db().batch(stmts);
   purge(ctx);

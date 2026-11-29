@@ -6,14 +6,14 @@ import Icon from "../components/Icon.astro";
 import type { HubCopy } from "../core/game-fields";
 import { hubPath, hubUrl } from "../core/games";
 import type { SiteSettings } from "../core/settings";
-interface Props { settings: SiteSettings; hub: HubCopy; title?: string; description?: string; slug?: string; back?: boolean }
-const { settings, hub, title, description, slug, back = false } = Astro.props;
+interface Props { settings: SiteSettings; hub: HubCopy; title?: string; description?: string; slug?: string; back?: boolean; canonical?: string; ogType?: string }
+const { settings, hub, title, description, slug, back = false, canonical: canonicalOverride, ogType } = Astro.props;
 const host = Astro.url.hostname;
 const home = hubPath(env.GAME_HOST, host);
-const canonical = hubUrl(env.GAME_HOST, Astro.url.origin, slug);
+const canonical = canonicalOverride ?? hubUrl(env.GAME_HOST, Astro.url.origin, slug);
 const site = Astro.site?.href ?? "/";
 ---
-<Base settings={settings} title={title} description={description} canonical={canonical} chrome={false}>
+<Base settings={settings} title={title} description={description} canonical={canonical} chrome={false} ogType={ogType}>
   <div class="hub">
     <header class="hub-bar">
       <div class="wrap hub-bar-in">

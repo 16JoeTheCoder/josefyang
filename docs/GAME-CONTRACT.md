@@ -52,7 +52,7 @@ Public, CORS-enabled for `https://*.josefyang.com` and localhost, cached 5 minut
 }
 ```
 
-`cover.src` is relative to `https://josefyang.com`. `html` is sanitised, ready to inject. Link titles to `url` (the canonical page).
+`cover.src` is absolute (`https://josefyang.com/media/…`). Since Phase 2 `game=` also matches a renamed game's old slug, `url` of a game-only post is its catalog page (`https://game.josefyang.com/devlog/<slug>`), and each post carries `gameId`. The published catalog itself is `GET /api/public/v1/catalog` (docs/CATALOG-CONTRACT.md). `html` is sanitised, ready to inject. Link titles to `url` (the canonical page).
 
 ```js
 const FEED = "https://josefyang.com/api/public/v1/posts?site=games&game=modulus";
@@ -95,7 +95,7 @@ Add `https://josefyang.com` to `img-src` only if you show devlog cover images. A
 
 ## 8. One-time Cloudflare setup for game.josefyang.com (Josef)
 
-The hub is served by the same Worker as josefyang.com (`josefyang-site`), selected by hostname.
+Historical: this section describes serving the hub from the same Worker as josefyang.com (`josefyang-site`). The live game.josefyang.com belongs to the separate `josefyang-games` Worker (26 Nov log); since Phase 2 it should read `docs/CATALOG-CONTRACT.md` instead of sharing this Worker.
 
 1. **Custom domain.** In the browser: Cloudflare dashboard → Workers & Pages → `josefyang-site` → Settings → Domains & Routes → Add → Custom domain → type `game.josefyang.com` → Add domain. Cloudflare creates the DNS record and certificate itself, so there is nothing to add under DNS (the zone josefyang.com must be on this Cloudflare account).
 2. **Confirm the variable.** `wrangler.jsonc` already sets `"GAME_HOST": "game.josefyang.com"`. Deploy from the VS Code terminal at the repo: `npm run build` then `npx wrangler deploy`. (CI does this if it deploys on push.)
@@ -119,3 +119,5 @@ The hub is served by the same Worker as josefyang.com (`josefyang-site`), select
 | game host | anything else except shared assets, `/media`, `/api/public` and root files | 404 |
 
 **Local contract (no GAME_HOST):** the journey is at `/games`, the catalog at `/hub` and `/hub/<slug>` on the same host, and the journey's "Browse the games" button points at `/hub`. Browsers that cached the old `josefyang.com/games` → game host 301 may keep following it until their cache expires (it was a permanent redirect); a hard refresh or a query string bypasses it.
+
+| game host | `/devlog/<slug>` | game-only Devlog article (Phase 2 canonical); shared posts 301 to main |

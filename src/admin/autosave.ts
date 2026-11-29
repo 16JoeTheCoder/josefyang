@@ -114,7 +114,7 @@ export function useAutosave<T>(initial: T, initialUpdatedAt: number, save: Saver
     setProblems([]);
   }, []);
 
-  return { value, setValue, status, savedAt, error, problems, flush, reset, isDirty: () => state.current.dirty || !!state.current.pending };
+  return { value, setValue, status, savedAt, error, problems, flush, reset, isDirty: () => state.current.dirty || !!state.current.pending, rev: () => state.current.updatedAt };
 }
 
 export function statusText(status: SaveStatus, savedAt: number, error: string): string {

@@ -320,3 +320,15 @@
   .project-library-filters { grid-template-columns: 1fr 1fr; }
   .project-library-filters label:first-child { grid-column: 1 / -1; }
 }
+
+/* Phase 2: publishing, schedule, trash, media visibility */
+.schedule-control { display: grid; gap: 10px; justify-items: start; }
+.schedule-form { display: grid; gap: 8px; justify-items: start; }
+.schedule-form input[type="datetime-local"] { max-width: 100%; }
+.schedule-new { display: grid; gap: 8px; }
+.trash-panel .versions { list-style: none; padding: 0; margin: 8px 0 0; }
+.media-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; border: 1px solid var(--hairline); }
+.media-badge.is-public { font-weight: 700; }
+.order-note { margin: 8px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.game-links { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
+.rank-list { padding-left: 1.2em; }

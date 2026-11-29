@@ -163,8 +163,10 @@ export function Preview({ route, reloadKey, onPick, liveRef, selection, selectio
 
 /* ---------- status + publish bar ---------- */
 
-export function StatusBar({ status, savedAt, error, problems, onPublish, publishing, dirty, extra }: {
+export function StatusBar({ status, savedAt, error, problems, onPublish, publishing, dirty, extra, stale }: {
   status: SaveStatus; savedAt: number; error: string; problems: Problem[]; onPublish: () => void; publishing: boolean; dirty: boolean; extra?: preact.ComponentChildren;
+  /** Set when a publish was refused because the draft moved on. The editor keeps its content; Reload fetches the saved draft. */
+  stale?: string;
 }) {
   const quiet = status === "idle" || (status === "saved" && !dirty);
   const [, tick] = useState(0);
@@ -173,6 +175,7 @@ export function StatusBar({ status, savedAt, error, problems, onPublish, publish
     <div class="statusbar">
       <span class={`status status-${status}`} role="status">{quiet ? (dirty ? "Draft has unpublished changes" : "Published, no changes") : statusText(status, savedAt, error)}</span>
       {status === "conflict" && <button type="button" onClick={() => location.reload()}>Reload</button>}
+      {stale && <span class="warn small" role="alert">{stale} <button type="button" class="mini" onClick={() => location.reload()}>Reload</button></span>}
       {extra}
       <button type="button" class="primary" disabled={publishing || problems.length > 0 || status === "saving"} onClick={onPublish} title={problems.length ? "Fix the problems listed first" : ""}>
         {publishing ? "Publishing…" : "Publish"}

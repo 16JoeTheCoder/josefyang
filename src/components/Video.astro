@@ -18,7 +18,7 @@ interface Props {
   class?: string;
 }
 const { v, poster, posterField, playLabel, failLabel = "", sizes = "(max-width: 900px) 92vw, 1200px", class: cls = "" } = Astro.props;
-const base = mediaBase(env.MEDIA_BASE_URL);
+const base = mediaBase(env.MEDIA_BASE_URL, Astro.locals.mode);
 const src = v && v.mediaId && v.key && v.original ? `${base}/${v.key}/${v.original}` : "";
 ---
 <div class:list={["video", cls]} data-video-root style={`--ratio:${posterField.ratio}`}>

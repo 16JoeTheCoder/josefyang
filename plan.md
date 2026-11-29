@@ -178,3 +178,38 @@ Home, Projects, project detail: initial transfer ≤ 350 KB, JS ≤ 60 KB compre
 Tests/check/build green; route fixture tests; browser screenshots 390/1440; perf receipt; Sonnet verification; continuation folder.
 
 Status 28 Nov 2026: items 1–10 implemented and verified locally (see log.md, decisions D20–D27). Production adoption pending.
+
+# Phase 2 (28 Nov 2026): publishing, private media and central Games
+
+Approved by Josef in the launch message (local scope only; no commits, pushes, deploys or production changes). Base: origin/main `4651804` (contains PR #4, Phase 1 manifest verified, 0 mismatches). Contract: Phase 2 handoff (PHASE-BRIEF, ACCEPTANCE). Lead (Opus) owns migrations, guards, scheduling, media visibility and integration; up to three Sonnet workers with distinct slices (publishing+media verification; Games/catalog compatibility + Phase 1 regressions; admin UI assistant).
+
+## Design (one rule set for Projects, Games and Devlog)
+
+- **Draft revision = `updated_at`** (already monotonic). Every save/publish/schedule/restore/trash is `UPDATE … WHERE id = ? AND updated_at = ?` and writes a fresh `save_token`; every dependent statement in the same D1 batch (usage, aliases, media exposure, schedule cancel, versions) is gated on `EXISTS (row with that token)`. A zero-row CAS therefore changes nothing; the API answers 409 and the editor keeps its buffer.
+- **Publish = exact validated bytes.** The server validates the draft it read, serialises it once and writes those bytes to `published_json` (and the draft) under the CAS. `live_gen` increments on every live change (publish, unpublish, trash, placement publish).
+- **Schedules** (`schedules` table): capture the validated bytes + draft revision + `live_gen` at scheduling time. Later saves cannot touch the payload. One pending schedule per item (partial unique index). Manual publish, unpublish and Trash cancel the pending schedule in the same guarded batch; reschedule changes only the time; restore-as-draft leaves it alone. Release (hourly cron at :07, plus admin bootstrap): claim ≤ 20 due rows with a lease token (indexed by `state, run_at`), release only if `live_gen` still equals the captured value (else `superseded`), slug collisions mark `failed`; leases expire after 2 min so a crashed tick retries; 5 attempts max. Visibility never depends on `CACHE_PAGES`; purge is only a speed-up. Times stored as UTC ms + IANA zone; editor shows the expected window.
+- **Trash** for builds, games and devlog (devlog DELETE no longer erases). Live copy is snapshotted to `versions`; usage rows stay (Trash protects its media); restore returns a draft (never publishes), restoring the old address if free.
+- **Aliases** (`slug_aliases`): a publish that changes the live slug records old → id. Old `/builds/x`, `/devlog/x`, catalog `/x`, provider detail and `posts?game=x` resolve to the current record (301 / same result). A live slug always beats an alias.
+- **Games**: stable IDs; `devlog.game_id` resolved from legacy `game_slug` (unknown values kept verbatim). Editorial fields added: priority (−2…+2, 0 neutral), release notes, SEO title/description. Manual order is staged (`draft_sort`) and goes live with "Publish order" (one guarded batch, tie-break `id`). Legacy lead = first Featured in manual order (unchanged hub). Priority is exposed for future consumers only.
+- **Game-only posts** get a catalog canonical (`https://<GAME_HOST>/devlog/<slug>`, local `/hub/devlog/<slug>`); main `/devlog/<slug>` 301s there; main listings still exclude them. Shared posts keep the main canonical.
+- **Private media**: `media.public_at` marker. `/media/*` serves only released assets (and the published/previously published CV); `/preview/media/*` (Access-protected, main host + localhost only) serves staged assets `private, no-store`. Checks run before any R2 read, Range or 304. Publishing marks exactly the assets referenced by the committed live bytes. Released stays released (stable URLs). Legacy rows: referenced by live or previously published content → released; the rest → private with `legacy_exposed = 1` (they were reachable before Phase 2). Upload validates all parts before any R2 write and never rewrites an existing key; row-less orphans are cleaned after 24 h by the weekly cron.
+- **Importer**: dry run captures target id + revision; commit goes through one server endpoint (`POST builds/import`) with that token; create races hit the unique slug; refresh failures after commit never delete the saved draft.
+- **Provider**: `GET /api/public/v1/catalog` and `/catalog/<slug>` (`josefyang-catalog/1`): published games only, lean summary query, absolute media, ETag/304, `max-age=60`, CORS as the posts feed. Feed `josefyang-posts/1` keeps its shape and 5-minute cache.
+- **Freshness budget**: HTML 60 s edge TTL (P1); provider 60 s; consumer TTL 60 s; last-known-good allowed until 180 s after the last successful contact, then a distinct "temporarily unavailable" state.
+- **Backup**: all tables (incl. games, schedules, aliases, public files, catalog order), deletes in reverse FK order, inserts in FK order, plus an R2 key manifest; restore proven into a fresh disposable D1.
+
+## API additions (admin, all under /api/admin, JSON, Access + Origin guarded)
+
+| Route | Body | Result |
+|---|---|---|
+| `POST builds/:id/publish`, `games/:id/publish`, `pages/:id/publish` | `{ updatedAt? }` | 200 `{ publishedAt }` / 409 stale / 422 problems |
+| `POST {builds,games,devlog}/:id/schedule` | `{ runAt (ISO), tz, updatedAt }` | 201 `{ schedule }` |
+| `GET schedules?owner_type&owner_id` | – | pending + recent |
+| `PATCH schedules/:id` / `DELETE schedules/:id` | `{ runAt }` / – | reschedule / cancel |
+| `DELETE {builds,games,devlog}/:id` | – | moves to Trash |
+| `GET trash` / `POST {builds,games,devlog}/:id/restore` | – | Trash list / restore as draft |
+| `POST versions/:id/restore` | `{ updatedAt? }` | restore as draft (now also games, devlog) |
+| `POST games/order` / `POST games/order/publish` | `{ ids, rev }` / `{ rev }` | staged order / make it live |
+| `POST builds/import` | `{ doc, target: { id, updatedAt } \| null }` | atomic import commit |
+
+## Done = Phase 2 ACCEPTANCE.md, evidence in Phase-2-Continuation.zip (outside the repo).

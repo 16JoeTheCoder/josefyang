@@ -17,7 +17,7 @@ interface Src { key: string; widths?: number[]; original: string }
 export const previewSrc = (m: Src) => {
   const ws = [...(m.widths ?? [])].sort((a, b) => a - b);
   const pick = ws.find((w) => w >= 960) ?? ws.at(-1);
-  return `/media/${m.key}/${pick ? `${pick}.webp` : m.original}`;
+  return `/preview/media/${m.key}/${pick ? `${pick}.webp` : m.original}`;
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", attrs: Record<string, string> = {}): HTMLElementTagNameMap[K] {
@@ -198,7 +198,7 @@ export const VideoBlock = Node.create({
       put(dom, video, cap, alt, bar);
       const paint = (n: import("@tiptap/pm/model").Node) => {
         const a = n.attrs as VideoAttrs;
-        const src = `/media/${a.key}/${a.original}`;
+        const src = `/preview/media/${a.key}/${a.original}`;
         if (video.getAttribute("src") !== src) video.src = src;
         setIfDiff(cap, a.caption ?? "");
         setIfDiff(alt, a.alt ?? "");

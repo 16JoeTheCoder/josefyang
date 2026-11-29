@@ -83,6 +83,11 @@ function usageLabel(u: { owner_type: string; owner_id: string; field_path: strin
   return `${owner}, ${field}`;
 }
 
+function VisibilityBadge({ m }: { m: MediaItem }) {
+  if (m.public === undefined) return null;
+  return <span class={`media-badge small ${m.public ? "is-public" : ""}`}>{m.public ? "Public" : "Private until published"}</span>;
+}
+
 function Tile({ m }: { m: MediaItem }) {
   return isVideoItem(m)
     ? <video src={`${videoSrc(m)}#t=0.1`} preload="metadata" muted playsInline aria-hidden="true" tabIndex={-1} />
@@ -148,12 +153,14 @@ export function Library() {
           <li><button type="button" class={`media-tile ${sel?.id === m.id ? "on" : ""}`} onClick={() => open(m)}>
             <Tile m={m} />
             <span class="small">{isVideoItem(m) ? "Video, " : ""}{m.uses ? `Used ${m.uses}×` : "Unused"}{m.transparent ? ", cut-out" : ""}</span>
+            <VisibilityBadge m={m} />
           </button></li>
         ))}
       </ul>
       {sel && (
         <div class="notice">
           <h2>{sel.name || (isVideoItem(sel) ? "Video" : "Image")} <span class="muted small">{sel.w}×{sel.h}, {Math.round((sel.bytes ?? 0) / 1024)} KB{sel.widths.length ? `, sizes ${sel.widths.join(", ")}` : ""}</span></h2>
+          <p><VisibilityBadge m={sel} />{sel.legacyExposed && !sel.public && <span class="muted small"> Was reachable by direct link before this update.</span>}</p>
           {isVideoItem(sel) && <video class="lib-video" src={videoSrc(sel)} controls preload="metadata" playsInline />}
           {uses.length === 0 ? <p>Not used anywhere.</p> : (
             <>

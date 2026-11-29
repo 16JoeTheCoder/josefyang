@@ -117,3 +117,34 @@ What: About now opens with the first-person story (turned 17 in October 2026, fe
 
 ### D27. Kept the repo palette over the global ink/paper/fire tokens
 What: the global instructions name ink/paper/fire, but `prompt/01-brief-and-brand.md` explicitly rejects that system for this site (see D17). New modules use repo tokens only.
+
+## 2026-11-28 (Phase 2: publishing, private media and central Games)
+
+### D28. Draft revision = updated_at, plus a per-write token for dependent statements
+What: every save/publish/schedule/restore/Trash is a compare-and-set on `updated_at` and stores a fresh `save_token`; usage, exposure, aliases, versions and schedule changes in the same D1 batch end with `EXISTS (row has my token)`. Publish writes the exact bytes it validated (also as the draft) and bumps `live_gen`.
+Why: D1's batch is a transaction but a zero-row CAS doesn't stop the statements after it; two writers with the same expected revision could otherwise both run dependents. Reusing `updated_at` keeps the editor wire format (`updatedAt`) unchanged.
+Alternatives: a revision column and a broad schema rewrite (rejected by the brief), triggers (harder to reason about in D1).
+Reverse: revert migration-free code; the new columns are inert.
+
+### D29. Schedules capture bytes; any live change supersedes them
+What: `schedules` stores the validated payload, draft revision and `live_gen`. Manual publish, unpublish and Trash cancel the pending schedule; placement publish bumps `live_gen`, so a later release of an older capture is `superseded` rather than overwriting newer live content. Hourly cron at :07 (existing cadence) plus a bounded release on admin load; ≤ 20 rows per pass, 2-minute leases, 5 attempts. Devlog "Schedule" now captures instead of hiding a live post until publish_at; legacy rows with a future publish_at keep working at read time.
+Window shown to Josef: chosen time → next :07 tick (+ up to 60 s HTML TTL). Release never depends on CACHE_PAGES.
+
+### D30. Trash everywhere, recoverable; no Empty Trash yet
+What: Projects, Games and Devlog DELETE move to Trash (Devlog used to erase). The live copy is kept as a version, usage rows stay (Trash protects its media), Devlog links to a trashed project are kept. Restore returns a draft on the old address if free, else `-restored`. Empty Trash is Phase 3 (library work).
+
+### D31. Aliases for renamed slugs; a live slug always wins
+What: `slug_aliases` records old → id on a publish that changes the live slug. Old project, post, catalog and provider URLs 301 to the current one; `posts?game=<old>` returns the same posts. A new item publishing an aliased slug deletes the alias.
+
+### D32. Game-only posts have a catalog canonical
+What: `https://<GAME_HOST>/devlog/<slug>` (local `/hub/devlog/<slug>`; "devlog" is a reserved game slug). Main `/devlog/<slug>` 301s there, main listings/RSS still exclude them, the feed's `url` points there. Shared posts keep their main canonical.
+
+### D33. Private staged media by a publication marker
+What: `media.public_at` (and `public_files` for CVs). `/media/*` serves released assets only; `/preview/media/*` (Access path, main host + localhost) serves staged ones `private, no-store`. Guarded publishes expose exactly the assets their committed bytes reference; released stays released. Migration: assets referenced by live content or a previously published version → released; the rest private with `legacy_exposed = 1` (all were reachable before). Released files can't be deleted from the Library. Upload validates all parts before any R2 write and never rewrites an existing key; row-less orphans are removed weekly after 24 h.
+Precondition (unverified here): no public r2.dev/custom domain on the bucket and `MEDIA_BASE_URL` empty.
+
+### D34. Staged catalog order, priority for future consumers only
+What: `games.sort` stays the live order; `draft_sort` is the editor's; Publish order makes it live (token-gated batch). Tie-break by id (migration renumbered `sort` in today's visible order first). Priority −2…+2, 0 neutral, exposed in `josefyang-catalog/1` as `ranked`; the current hub's lead/grid rule is unchanged.
+
+### D35. Freshness hard bound 180 s for catalog consumers
+What: provider `max-age=60` + consumer TTL 60 s + last-known-good until 180 s after last contact, then "temporarily unavailable". Posts feed keeps 5 minutes. The importer commits through `POST builds/import` with the revision captured at dry run.

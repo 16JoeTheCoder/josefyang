@@ -9,6 +9,7 @@ import { getModule } from "../core/registry";
 import { FieldInspector, SectionLayers, changedTexts, findField, type FocusReq } from "./PageEditor";
 import { ExportButton, ImportProject, PackHelp } from "./ProjectPack";
 import { Preview, StatusBar, Versions, setAtPath, type LiveSend, type PickMsg } from "./parts";
+import { ScheduleControl, TrashPanel } from "./publishing";
 import { ago, useAdmin } from "./state";
 
 export interface BuildRec { id: string; slug: string; meta: BuildMeta; sections: Section[]; templateId: string; templateVer: number; updatedAt: number; publishedAt: number | null; dirty: boolean }
@@ -87,6 +88,7 @@ export function BuildsList({ builds, templates, onOpen, onChanged }: { builds: B
           ))}
         </tbody>
       </table></div>}
+      <TrashPanel kind="builds" onRestored={onChanged} />
     </div>
   );
 }
@@ -99,6 +101,8 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
   const [published, setPublished] = useState(build.publishedAt !== null);
   const [dirty, setDirty] = useState(build.dirty);
   const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState("");
+  const [scheduleKey, setScheduleKey] = useState(0);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [pane, setPane] = useState<"properties" | "sections" | "history" | "actions">("properties");
   const [editing, setEditing] = useState(true);
@@ -162,7 +166,7 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
     edit({ ...current.current, meta });
   }
 
-  async function run(action: () => Promise<void>, message?: string) {
+  async function run(action: () => Promise<void>, message?: string, label = "") {
     setBusy(true);
     try {
       await a.flush();
@@ -172,7 +176,7 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
       if (message) toast(message);
       return true;
     } catch (error) {
-      if (isApiError(error)) setProblems(error.problems ?? []);
+      if (isApiError(error)) { setProblems(error.problems ?? []); if (error.status === 409 && /publish/i.test(label)) setStale(error.error); }
       toast(isApiError(error) ? error.error : "Could not finish this action.");
       return false;
     } finally {
@@ -204,8 +208,8 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
         <button type="button" aria-pressed={pane === "actions"} onClick={() => showInspector("actions")}>Actions</button>
       </div>
       <StatusBar status={a.status} savedAt={a.savedAt} error={a.error} problems={a.problems.length ? a.problems : problems}
-        onPublish={() => void run(async () => { await api("POST", path + "/publish", {}); setPublished(true); setDirty(a.isDirty()); await onChanged(); }, "Project is live.")}
-        publishing={busy} dirty={dirty || !published}
+        onPublish={() => void run(async () => { setStale(""); await api("POST", path + "/publish", { updatedAt: a.rev() }); setPublished(true); setDirty(a.isDirty()); setScheduleKey((n) => n + 1); await onChanged(); }, "Project is live.", "publish")}
+        publishing={busy} dirty={dirty || !published} stale={stale}
         extra={<button type="button" onClick={() => void a.flush().catch(() => {})} disabled={a.status === "saving" || !a.isDirty()}>Save draft</button>} />
     </header>
     <div class="visual-workspace-body">
@@ -221,6 +225,7 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
         </> : pane === "actions" ? <>
           <div class="visual-inspector-heading"><h2>Actions</h2><button type="button" class="mini" onClick={close}>Close</button></div>
           <div class="visual-inspector-content project-more">
+            <ScheduleControl ownerType="build" ownerId={build.id} getRev={a.rev} flush={a.flush} disabled={busy} refreshKey={scheduleKey} />
             <ExportButton getDoc={async () => { await a.flush(); return current.current; }} />
             <button type="button" disabled={busy} onClick={() => void run(async () => setUpgrade(await api("POST", path + "/upgrade", { apply: false })))}>Check template update</button>
             {upgrade && <div class="notice">
@@ -228,11 +233,11 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
               {upgrade.from !== upgrade.to && <><ul>{upgrade.added.map((name) => <li>Adds {name}</li>)}{upgrade.removed.map((name) => <li>Removes {name}</li>)}{upgrade.migrated.map((name) => <li>Updates {name}</li>)}</ul>
                 <button type="button" disabled={busy} onClick={() => void run(async () => { await api("POST", path + "/upgrade", { apply: true }); setUpgrade(null); await refresh(); await onChanged(); }, "Template updated.")}>Apply update</button></>}
             </div>}
-            {published && <button type="button" disabled={busy} onClick={() => void run(async () => { await api("POST", path + "/unpublish", {}); setPublished(false); await onChanged(); }, "Project taken offline.")}>Take offline</button>}
+            {published && <button type="button" disabled={busy} onClick={() => void run(async () => { await api("POST", path + "/unpublish", {}); setPublished(false); setScheduleKey((n) => n + 1); await onChanged(); }, "Project taken offline.")}>Take offline</button>}
             <button type="button" disabled={busy} class="danger" onClick={async () => {
-              if (confirm(`Delete "${current.current.meta.title.value}"? This removes it from the site.`) &&
-                await run(async () => { await api("DELETE", path); await onChanged(); }, "Project deleted.")) onBack();
-            }}>Delete project</button>
+              if (confirm(`Move "${current.current.meta.title.value}" to Trash? It comes off the site. You can restore it from Trash. Restoring brings it back as a draft.`) &&
+                await run(async () => { await api("DELETE", path); await onChanged(); }, "Project moved to Trash.")) onBack();
+            }}>Move to Trash</button>
           </div>
         </> : focus?.sectionId === "build-meta" ? (
           <FieldInspector title="Project details" fields={metaFields} content={metadata} focus={focus} onPick={(field) => choose("build-meta", field, true)} onChange={changeMeta} onClose={() => setFocus(null)} />

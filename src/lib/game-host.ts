@@ -9,6 +9,7 @@
  *   /hub*             internal catalog routes: 301 to the game host when GAME_HOST is set, served directly when not
  * Game host (game.josefyang.com, when this Worker serves it):
  *   /, /<slug>        rewritten to the internal catalog routes /hub and /hub/<slug>
+ *   /devlog/<slug>    game-only Devlog article (rewritten to /hub/devlog/<slug>; "devlog" is a reserved game slug)
  *   /games*, /hub*    legacy/internal spellings: 301 to / or /<slug> on the same host
  *   admin, preview    not served (they live on the main host only)
  *   anything else that is not an asset, media or public API: 404
@@ -54,6 +55,11 @@ export function routeRequest(o: { pathname: string; search: string; method: stri
         return read ? { kind: "redirect", location: `/${slug}${search}` } : { kind: "notfound" };
       }
     }
+    // Game-only Devlog articles (Phase 2 canonical): /devlog/<slug> on the catalog host.
+    if (p.startsWith("/devlog/")) {
+      const post = tail(p, "/devlog");
+      return post ? { kind: "rewrite", to: `/hub/devlog/${post}` } : { kind: "notfound" };
+    }
     const slug = tail(p, "");
     if (slug === "") return { kind: "rewrite", to: "/hub" };
     if (slug) return { kind: "rewrite", to: `/hub/${slug}` };
@@ -66,6 +72,10 @@ export function routeRequest(o: { pathname: string; search: string; method: stri
     const slug = tail(p, "/games");
     if (!slug) return PASS; // nested paths fall through to a real 404
     return { kind: "redirect", location: catalogUrl(gameHost, slug) + search };
+  }
+  if (gameHost && p.startsWith("/hub/devlog/")) {
+    const post = tail(p, "/hub/devlog");
+    return post ? { kind: "redirect", location: `https://${gameHost}/devlog/${post}${search}` } : PASS;
   }
   if (gameHost && (p === "/hub" || p.startsWith("/hub/"))) {
     const slug = tail(p, "/hub");

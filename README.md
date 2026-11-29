@@ -55,3 +55,15 @@ Run in the **VS Code terminal at the repo root** unless it says browser.
 - `migrations/`: D1 schema. Apply locally with `npm run db:migrate:local`.
 
 Adding a section: copy a module folder, change the id, fields and view, add its id to a page layout in `src/core/db.ts` (or to a template). `npm test` fails if its defaults don't pass its own schema or its view hard-codes text, colours or URLs.
+
+## Backup and restore (Phase 2)
+
+The weekly cron writes `backups/db-<date>.sql` and `backups/db-<date>.manifest.json` to the R2 bucket (last 8 kept). Every table is included (pages, builds, games, devlog, media, usage, settings, versions, schedules, aliases, public files, catalog order). Restore into a fresh database, in the VS Code terminal at the repo:
+
+```bash
+npx wrangler r2 object get josefyang-media/backups/db-YYYY-MM-DD.sql --file restore.sql --remote
+npx wrangler d1 migrations apply <fresh-db> --remote
+npx wrangler d1 execute <fresh-db> --remote --file=restore.sql
+```
+
+Limits: media files are not copied (R2 keeps them; the manifest lists the keys the rows need), and a file deleted from R2 cannot be recovered from the dump. Rows erased before Phase 2 (old Devlog deletes) were never retained. Local proof: `tests/publishing.test.ts` ("backup and restore") and `bash tests/e2e/backup-restore.sh`.

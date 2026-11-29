@@ -14,6 +14,8 @@ import { GalleryBlock, ImageBlock, VideoBlock } from "./blog-nodes";
 import type { BuildRec } from "./Builds";
 import { ImageControl } from "./Fields";
 import { uploadFile } from "./Library";
+import { Versions } from "./parts";
+import { ScheduleControl, TrashPanel, type ScheduleOut } from "./publishing";
 import { ago, useAdmin, type MediaItem } from "./state";
 import "../styles/blog-prose.css";
 import "./devlog-workspace.css";
@@ -24,13 +26,15 @@ export interface Entry {
   id: string; slug: string; title: string; excerpt: string; body: string; buildId: string | null; hero: ImageValue | null; images: ImageValue[];
   readMinutes: number | null; date: string; status: "draft" | "published"; updatedAt: number;
   blocks: JSONContent | null; type: PostType; tags: string[]; tagIds: string[]; sites: Site[]; gameSlug: string | null; publishAt: string | null; seoDescription: string; categories?: string[]; seoTitle?: string; hasDraft?: boolean; livePublishAt?: string | null; publishedAt?: number | null;
+  schedule?: ScheduleOut | null;
 }
 
 const COVER: ImageField = { kind: "image", label: "Cover image", ratio: "16 / 10", modes: ["fill"], empty: "Cover" };
 const LINK_OK = /^(https?:\/\/|mailto:|\/(?![/\\]))/;
 
 type PostState = "draft" | "scheduled" | "published";
-export function postState(e: Pick<Entry, "status" | "publishAt" | "livePublishAt">): PostState {
+export function postState(e: Pick<Entry, "status" | "publishAt" | "livePublishAt"> & { schedule?: ScheduleOut | null }): PostState {
+  if (e.schedule?.state === "pending") return "scheduled";
   if (e.status !== "published") return "draft";
   const scheduledAt = e.livePublishAt === undefined ? e.publishAt : e.livePublishAt;
   return scheduledAt && Date.parse(scheduledAt) > Date.now() ? "scheduled" : "published";
@@ -234,7 +238,7 @@ export function DevlogList({ entries, builds, onOpen, onChanged }: { entries: En
                 const state = postState(e);
                 const assigned = (e.categories ?? []).map((id) => categoryNames.get(id)).filter(Boolean);
                 const project = titles.get(e.buildId ?? "");
-                const schedule = state === "scheduled" ? e.livePublishAt ?? e.publishAt : null;
+                const schedule = state === "scheduled" ? (e.schedule?.state === "pending" ? e.schedule.runAt : e.livePublishAt ?? e.publishAt) : null;
                 return (
                   <tr key={e.id}>
                     <td><button type="button" class="blog-post-title" onClick={() => onOpen(e.id)}>{e.title.trim() || "Untitled post"}</button><div class="muted small">{e.type === "article" ? "Article" : "Note"}{e.sites.includes("games") ? " · Game hub" : ""}</div></td>
@@ -246,6 +250,7 @@ export function DevlogList({ entries, builds, onOpen, onChanged }: { entries: En
               })}</tbody>
             </table>
           </div> : <p class="blog-empty">{entries.length ? "No posts match the current filters." : "Your first draft will appear here."}</p>}
+          <TrashPanel kind="devlog" onRestored={onChanged} />
         </>
       )}
     </div>
@@ -293,7 +298,7 @@ async function exportPack(e: Entry, buildTitle: string) {
   files["post.json"] = strToU8(JSON.stringify(e.blocks ?? {}, null, 2));
   const imgs = [e.hero, ...e.images].filter((x): x is ImageValue => !!x?.mediaId && !!x.key).map((x) => ({ key: x.key!, original: x.original! })).concat(mediaIn(e.blocks));
   for (const [i, im] of imgs.entries()) {
-    const res = await fetch(`/media/${im.key}/${im.original}`);
+    const res = await fetch(`/preview/media/${im.key}/${im.original}`);
     if (res.ok) files[`images/${String(i + 1).padStart(2, "0")}-${im.original}`] = new Uint8Array(await res.arrayBuffer());
   }
   const blob = new Blob([zipSync(files, { level: 0 })], { type: "application/zip" });
@@ -538,22 +543,30 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
     hasDraft: entry.hasDraft ?? false,
     livePublishAt: entry.livePublishAt === undefined ? entry.publishAt : entry.livePublishAt,
   }));
+  const [schedule, setSchedule] = useState<ScheduleOut | null>(entry.schedule ?? null);
+  const [bodyKey, setBodyKey] = useState(0);
+  const [versionsKey, setVersionsKey] = useState(0);
+  const [scheduleKey, setScheduleKey] = useState(0);
   const a = useAutosave<Entry>(entry, entry.updatedAt, async (v, updatedAt, keepalive) => {
     const intent = pendingIntent.current;
     pendingIntent.current = "save";
-    const response = await api<{ updatedAt: number; hasDraft?: boolean; status?: Entry["status"]; livePublishAt?: string | null }>(
+    const response = await api<{ updatedAt: number; hasDraft?: boolean; status?: Entry["status"]; livePublishAt?: string | null; schedule?: ScheduleOut | null }>(
       "PATCH", "devlog/" + entry.id, {
         slug: cleanSlug(v.slug), title: v.title, excerpt: v.excerpt, body: v.body, buildId: v.buildId, hero: v.hero, images: v.images,
         readMinutes: v.readMinutes, date: v.date, status: publication.status, updatedAt, blocks: v.blocks, type: v.type,
         tagIds: v.tagIds, categories: v.categories ?? [], seoTitle: v.seoTitle ?? "", seoDescription: v.seoDescription,
-        sites: v.sites, gameSlug: v.gameSlug, publishAt: v.publishAt, intent,
+        sites: v.sites, gameSlug: v.gameSlug, publishAt: v.publishAt, intent, tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }, { keepalive }
     );
+    if (response.schedule !== undefined) setSchedule(response.schedule);
+    else if (intent === "publish" || intent === "unpublish") setSchedule(null);
+    if (intent !== "save") setScheduleKey((n) => n + 1);
+    const scheduledOnly = intent === "publish" && response.schedule?.state === "pending";
     setPublication((previous) => ({
-      status: response.status ?? (intent === "publish" ? "published" : intent === "unpublish" ? "draft" : previous.status),
+      status: response.status ?? (scheduledOnly ? previous.status : intent === "publish" ? "published" : intent === "unpublish" ? "draft" : previous.status),
       hasDraft: response.hasDraft ?? (intent === "save" && previous.status === "published"),
       livePublishAt: response.livePublishAt === undefined
-        ? intent === "publish" ? v.publishAt : intent === "unpublish" ? null : previous.livePublishAt
+        ? intent === "publish" && !scheduledOnly ? v.publishAt : intent === "unpublish" ? null : previous.livePublishAt
         : response.livePublishAt,
     }));
     return response;
@@ -569,7 +582,7 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
   const [operation, setOperation] = useState<"publishing" | "unpublishing" | "deleting" | null>(null);
   const bodyDoc = useRef<JSONContent>(e.blocks ?? bodyToDoc(e.body));
   const writing = useRef<HTMLDivElement>(null);
-  const state = postState({ ...e, ...publication });
+  const state = postState({ ...e, ...publication, schedule });
   const future = !!e.publishAt && Date.parse(e.publishAt) > Date.now();
   const missingAlt = missing + Number(!!e.hero?.mediaId && !e.hero.alt.trim()) + e.images.filter((image) => image.mediaId && !image.alt.trim()).length;
   const publishLabel = state !== "draft" ? state === "scheduled" ? "Update schedule" : future ? "Reschedule" : "Publish changes" : future ? "Schedule" : "Publish";
@@ -599,6 +612,7 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
       pendingIntent.current = intent;
       a.setValue({ ...latest.current });
       await a.flush();
+      setVersionsKey((n) => n + 1);
       await onChanged();
     } catch (error) {
       pendingIntent.current = "save";
@@ -618,11 +632,24 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
     catch (error) { tab?.close(); toast(isApiError(error) ? error.error : "Save the draft to open the preview."); }
   };
   const del = async () => {
-    if (operation || !confirm("Delete this post?")) return;
+    if (operation || !confirm("Move this post to Trash? You can restore it from Trash. Restoring brings it back as a draft.")) return;
     setOperation("deleting");
     try { await a.flush(); await api("DELETE", "devlog/" + entry.id); await onChanged(); onBack(); }
-    catch (error) { toast(isApiError(error) ? error.error : "Could not delete the post."); }
+    catch (error) { toast(isApiError(error) ? error.error : "Could not move the post to Trash."); }
     finally { setOperation(null); }
+  };
+  const reloadEntry = async () => {
+    await onChanged();
+    const rows = await api<Entry[]>("GET", "devlog");
+    const found = rows.find((row) => row.id === entry.id);
+    if (!found) throw new Error("Could not reload the post.");
+    latest.current = found;
+    bodyDoc.current = found.blocks ?? bodyToDoc(found.body);
+    a.reset(found, found.updatedAt);
+    setPublication({ status: found.status, hasDraft: found.hasDraft ?? false, livePublishAt: found.livePublishAt === undefined ? found.publishAt : found.livePublishAt });
+    setSchedule(found.schedule ?? null);
+    setBodyKey((n) => n + 1);
+    setVersionsKey((n) => n + 1);
   };
   const buildTitle = builds.find((b) => b.id === e.buildId)?.meta.title.value ?? "";
   const openPanel = (id: PostPanel) => { setPanel(id); setPanelOpen(true); };
@@ -652,7 +679,7 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
               onInput={(event) => { resizeTitle(event.currentTarget); onTitle(event.currentTarget.value.replace(/\n/g, " ")); }}
               onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); writing.current?.querySelector<HTMLElement>(".ed-prose")?.focus(); } }}
               ref={(element) => { if (element) resizeTitle(element); }} />
-            <BodyEditor initial={bodyDoc.current} initialMissing={setMissing}
+            <BodyEditor key={bodyKey} initial={bodyDoc.current} initialMissing={setMissing}
               onDoc={(doc, missingMedia) => { setMissing(missingMedia); set({ blocks: doc }); }} />
           </div>
         </div>
@@ -697,12 +724,15 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
                 else { const date = new Date(value); if (Number.isFinite(+date)) set({ publishAt: date.toISOString(), date: localDate(date) }); }
               }} />
             </label>
-            {publication.livePublishAt && state === "scheduled" && <p class="muted small">Live schedule: {new Date(publication.livePublishAt).toLocaleString()}</p>}
+            {publication.livePublishAt && state === "scheduled" && !schedule && <p class="muted small">Live schedule: {new Date(publication.livePublishAt).toLocaleString()}</p>}
+            <ScheduleControl ownerType="devlog" ownerId={entry.id} getRev={a.rev} flush={a.flush} disabled={!!operation} createForm={false} refreshKey={scheduleKey}
+              onChanged={(pending) => { setSchedule(pending); void onChanged(); }} />
             <div class="panel-actions blog-action-row">
-              {state !== "draft" && <button type="button" disabled={!!operation} onClick={() => void changePublication("unpublish")}>{operation === "unpublishing" ? "Updating…" : "Return to draft"}</button>}
+              {publication.status === "published" && <button type="button" disabled={!!operation} onClick={() => void changePublication("unpublish")}>{operation === "unpublishing" ? "Updating…" : "Return to draft"}</button>}
               <button type="button" disabled={!!operation} onClick={() => exportPack(e, buildTitle).catch(() => toast("Export failed."))}>Export post pack</button>
-              <button type="button" class="danger" disabled={!!operation} onClick={() => void del()}>Delete post</button>
+              <button type="button" class="danger" disabled={!!operation} onClick={() => void del()}>Move to Trash</button>
             </div>
+            <Versions ownerType="devlog" ownerId={entry.id} beforeRestore={a.flush} onRestored={reloadEntry} refreshKey={versionsKey} />
           </section>}
         </aside>}
       </div>

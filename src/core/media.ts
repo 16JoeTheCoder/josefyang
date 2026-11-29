@@ -1,7 +1,9 @@
 /** R2 URL + srcset helpers (architecture §10). */
 import type { ImageValue } from "./fields";
 
-export function mediaBase(configured: string | undefined): string {
+/** Public pages read released media at /media; previews (draft mode) read staged media through /preview/media. */
+export function mediaBase(configured: string | undefined, mode?: "draft" | "published"): string {
+  if (mode === "draft") return "/preview/media";
   return (configured || "/media").replace(/\/$/, "");
 }
 
