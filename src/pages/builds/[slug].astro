@@ -4,9 +4,15 @@ import Base from "../../layouts/Base.astro";
 import { views } from "../../core/views/build";
 import RenderSections from "../../core/RenderSections.astro";
 import { BUILD_LAYOUT, loadPageData, sectionsFromModules } from "../../core/db";
+import { resolveAlias } from "../../core/guard";
 const { data } = await loadPageData(env.DB, Astro.locals.mode, { buildSlug: Astro.params.slug });
 const build = data.build;
-if (!build) return Astro.rewrite("/404");
+if (!build) {
+  // An old address of a renamed project (Phase 2 aliases) moves permanently to the current one.
+  const alias = Astro.locals.mode === "published" ? await resolveAlias(env.DB, "build", Astro.params.slug ?? "") : null;
+  if (alias) return Astro.redirect(`/builds/${alias.slug}${Astro.url.search}`, 301);
+  return Astro.rewrite("/404");
+}
 const sections = build.sections.length ? build.sections : sectionsFromModules(BUILD_LAYOUT);
 ---
 <Base settings={data.settings} active="projects" title={build.meta.title.value} description={build.meta.summary.value}>

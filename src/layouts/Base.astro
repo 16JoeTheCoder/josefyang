@@ -12,7 +12,7 @@ const { settings, title, description, active, canonical, ogImage, ogType = "webs
 const seo = settings.seo;
 const fullTitle = title ? `${title}, ${seo.title.value}` : seo.title.value;
 const desc = description || seo.description.value;
-const og = ogImage || (settings.seo.ogImage.mediaId ? new URL(fallbackSrc(mediaBase(env.MEDIA_BASE_URL), settings.seo.ogImage), Astro.url).href : undefined);
+const og = ogImage || (settings.seo.ogImage.mediaId ? new URL(fallbackSrc(mediaBase(env.MEDIA_BASE_URL, Astro.locals.mode), settings.seo.ogImage), Astro.url).href : undefined);
 const beacon = Astro.locals.mode === "published" && env.CF_ANALYTICS_TOKEN
   ? JSON.stringify({ token: env.CF_ANALYTICS_TOKEN, spa: true }) : null;
 ---

@@ -1,0 +1,72 @@
+---
+/**
+ * Catalog article for game-only Devlog posts (Phase 2 canonical: https://<GAME_HOST>/devlog/<slug>, local /hub/devlog/<slug>).
+ * Posts also shown on the portfolio keep their one canonical on main: this page 301s there. Old (aliased) slugs 301 to
+ * the current one. Unknown, draft, future or trashed posts are a real 404.
+ */
+import { env } from "cloudflare:workers";
+import Hub from "../../../layouts/Hub.astro";
+import { loadHub } from "../../../core/games";
+import { resolveAlias } from "../../../core/guard";
+import { mediaBase } from "../../../core/media";
+import { SITE_URL, postUrl, renderBlocksToHtml, renderBodyToHtml } from "../../../core/posts";
+import { postDraft, stringList } from "../../../core/taxonomy";
+import { parseBlocksJson } from "../../../core/blocks";
+import { shortDate } from "../../../lib/dates";
+import type { DevlogRow } from "../../../core/db";
+import "../../../styles/blog-prose.css";
+
+const mode = Astro.locals.mode;
+const slug = Astro.params.slug ?? "";
+const siteUrl = (env.SITE_URL || SITE_URL).replace(/\/$/, "");
+const gameHost = env.GAME_HOST || undefined;
+const iso = new Date().toISOString();
+const row = mode === "draft"
+  ? await env.DB.prepare("SELECT * FROM devlog WHERE (id = ? OR slug = ?) AND deleted_at IS NULL LIMIT 1").bind(slug, slug).first<DevlogRow>()
+  : await env.DB.prepare("SELECT * FROM devlog WHERE slug = ? AND status = 'published' AND (publish_at IS NULL OR publish_at <= ?) AND deleted_at IS NULL LIMIT 1").bind(slug, iso).first<DevlogRow>();
+const post = row ? (mode === "draft" ? postDraft(row) : row) : null;
+const sites = stringList(post?.sites_json ?? "[]");
+let redirect: string | null = null;
+if (mode !== "draft") {
+  if (post && sites.includes("main")) redirect = postUrl(sites, post.slug ?? post.id, siteUrl, gameHost);
+  else if (!post) {
+    const alias = await resolveAlias(env.DB, "devlog", slug, iso);
+    if (alias) redirect = (gameHost && Astro.url.hostname === gameHost ? "/devlog/" : "/hub/devlog/") + alias.slug + Astro.url.search;
+  }
+}
+const visible = !!post && (mode === "draft" || sites.includes("games"));
+if (!redirect && !visible) Astro.response.status = 404;
+const { settings, hub } = await loadHub(env.DB, mode);
+const mb = mediaBase(env.MEDIA_BASE_URL, mode);
+const doc = post ? parseBlocksJson(post.blocks_json) : null;
+const html = post ? (doc ? renderBlocksToHtml(doc, mb) : renderBodyToHtml(post.body ?? "")) : "";
+const canonical = post ? postUrl(sites, post.slug ?? post.id, siteUrl, gameHost) : undefined;
+const date = post?.entry_date ?? (post ? new Date(post.created_at).toISOString().slice(0, 10) : "");
+if (redirect) return Astro.redirect(redirect, 301);
+---
+{visible && post ? (
+  <Hub settings={settings} hub={hub} title={post.seo_title || post.title} description={post.seo_description || post.excerpt} canonical={canonical} ogType="article" back>
+    <article class="wrap hub-article">
+      <header class="hub-article-head">
+        <time class="hub-article-date" datetime={date}>{shortDate(date)}</time>
+        <h1 class="r-giant">{post.title}</h1>
+        {post.excerpt && <p class="r-body hub-article-ex">{post.excerpt}</p>}
+      </header>
+      <div class="bp" set:html={html} />
+    </article>
+  </Hub>
+) : (
+  <Hub settings={settings} hub={hub} title={settings.site.notFoundTitle.value} back>
+    <section class="wrap hub-missing">
+      <h1 class="r-giant">{settings.site.notFoundTitle.value}</h1>
+      <p class="r-body">{settings.site.notFoundText.value}</p>
+    </section>
+  </Hub>
+)}
+<style>
+  .hub-article { padding-block: var(--space-8) var(--space-9); display: grid; gap: var(--space-6); max-width: calc(var(--measure) + 2 * var(--gutter, 16px)); }
+  .hub-article-head { display: grid; gap: var(--space-3); }
+  .hub-article-date { color: var(--muted-dark); font-family: var(--font-display); font-weight: 500; font-size: var(--size-s); font-variant-numeric: tabular-nums; }
+  .hub-article-ex { color: var(--muted-dark); }
+  .hub-missing { padding-block: var(--space-9); display: grid; gap: var(--space-5); justify-items: start; }
+</style>

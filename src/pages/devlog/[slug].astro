@@ -4,12 +4,26 @@ import Base from "../../layouts/Base.astro";
 import { views } from "../../core/views/devlog";
 import RenderSections from "../../core/RenderSections.astro";
 import { loadPageData } from "../../core/db";
-import { SITE_URL } from "../../core/posts";
+import { SITE_URL, postUrl } from "../../core/posts";
+import { resolveAlias } from "../../core/guard";
+import { stringList } from "../../core/taxonomy";
 import { fallbackSrc, mediaBase } from "../../core/media";
 const { data, sections } = await loadPageData(env.DB, Astro.locals.mode, { pageId: "entry", entrySlug: Astro.params.slug });
 const entry = data.entry;
-if (!entry) return Astro.rewrite("/404");
 const siteUrl = (env.SITE_URL || Astro.site?.origin || SITE_URL).replace(/\/$/, "");
+if (!entry) {
+  if (Astro.locals.mode === "published") {
+    const slug = Astro.params.slug ?? "";
+    const iso = new Date().toISOString();
+    // A game-only post's canonical is on the catalog (old feed links pointed here); an old slug moves to the new one.
+    const gameOnly = await env.DB.prepare("SELECT slug, sites_json FROM devlog WHERE slug = ? AND status = 'published' AND (publish_at IS NULL OR publish_at <= ?) AND deleted_at IS NULL AND sites_json LIKE '%\"games\"%' LIMIT 1")
+      .bind(slug, iso).first<{ slug: string; sites_json: string }>();
+    if (gameOnly) return Astro.redirect(postUrl(stringList(gameOnly.sites_json), gameOnly.slug, siteUrl, env.GAME_HOST || undefined), 301);
+    const alias = await resolveAlias(env.DB, "devlog", slug, iso);
+    if (alias) return Astro.redirect(`/devlog/${alias.slug}${Astro.url.search}`, 301);
+  }
+  return Astro.rewrite("/404");
+}
 const socialImage = entry.hero?.mediaId ? new URL(fallbackSrc(mediaBase(env.MEDIA_BASE_URL), entry.hero), siteUrl).href : undefined;
 ---
 <Base settings={data.settings} active="devlog" title={entry.seoTitle || entry.title} ogImage={socialImage} description={entry.seoDescription || entry.excerpt} canonical={`${siteUrl}/devlog/${entry.slug}`} ogType="article">

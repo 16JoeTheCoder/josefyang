@@ -4,10 +4,16 @@ import { env } from "cloudflare:workers";
 import Hub from "../../layouts/Hub.astro";
 import GameDetail from "../../components/GameDetail.astro";
 import { loadHub, hubPath } from "../../core/games";
+import { resolveAlias } from "../../core/guard";
 const { settings, hub, games } = await loadHub(env.DB, Astro.locals.mode);
 const rec = games.find((g) => g.slug === Astro.params.slug);
-if (!rec) Astro.response.status = 404;
 const home = hubPath(env.GAME_HOST, Astro.url.hostname);
+if (!rec && Astro.locals.mode === "published") {
+  // A renamed game: its old address moves permanently to the current one (Phase 2 aliases).
+  const alias = await resolveAlias(env.DB, "game", Astro.params.slug ?? "");
+  if (alias) return Astro.redirect(hubPath(env.GAME_HOST, Astro.url.hostname, alias.slug) + Astro.url.search, 301);
+}
+if (!rec) Astro.response.status = 404;
 ---
 {rec ? <GameDetail settings={settings} hub={hub} rec={rec} /> : (
   <Hub settings={settings} hub={hub} title={settings.site.notFoundTitle.value} back>

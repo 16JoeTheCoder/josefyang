@@ -17,7 +17,7 @@ const entries = data.devlog.filter((item) => item.sites.includes("main"));
 const at = entry ? entries.findIndex((item) => item.id === entry.id) : -1;
 const newer = at > 0 ? entries[at - 1] : undefined;
 const older = at >= 0 ? entries[at + 1] : undefined;
-const body = entry ? (entry.blocks ? renderBlocksToHtml(entry.blocks, mediaBase(env.MEDIA_BASE_URL)) : renderBodyToHtml(entry.body)) : "";
+const body = entry ? (entry.blocks ? renderBlocksToHtml(entry.blocks, mediaBase(env.MEDIA_BASE_URL, Astro.locals.mode)) : renderBodyToHtml(entry.body)) : "";
 const excerpt = entry?.excerpt.trim();
 const showLead = excerpt && entry?.body.trim() !== excerpt;
 const failed = data.settings.site.failedPill.value;

@@ -2,7 +2,7 @@ import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import type { ImageValue, VideoValue } from "../core/fields";
 
-export interface MediaItem { id: string; key: string; original: string; widths: number[]; transparent: boolean; name: string; w: number | null; h: number | null; alt: string; bytes: number | null; createdAt: number; uses: number }
+export interface MediaItem { id: string; key: string; original: string; widths: number[]; transparent: boolean; name: string; w: number | null; h: number | null; alt: string; bytes: number | null; createdAt: number; uses: number; public?: boolean; legacyExposed?: boolean }
 
 export interface AdminCtx {
   media: MediaItem[];
@@ -15,10 +15,10 @@ export const Ctx = createContext<AdminCtx>(null as unknown as AdminCtx);
 export const useAdmin = () => useContext(Ctx);
 
 export const isVideoItem = (m: { original?: string }) => /\.mp4$/i.test(m.original ?? "");
-export const videoSrc = (m: { key?: string; original?: string }) => (m.key && m.original ? `/media/${m.key}/${m.original}` : "");
+export const videoSrc = (m: { key?: string; original?: string }) => (m.key && m.original ? `/preview/media/${m.key}/${m.original}` : "");
 
 export const thumb = (m: { key?: string; widths?: number[]; original?: string }) =>
-  m.key && !isVideoItem(m) ? `/media/${m.key}/${m.widths?.[0] ? `${m.widths[0]}.webp` : m.original ?? ""}` : "";
+  m.key && !isVideoItem(m) ? `/preview/media/${m.key}/${m.widths?.[0] ? `${m.widths[0]}.webp` : m.original ?? ""}` : "";
 
 export function imageFromMedia(m: MediaItem, prev: ImageValue): ImageValue {
   return {

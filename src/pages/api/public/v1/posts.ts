@@ -3,15 +3,7 @@ import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
 import { mediaBase } from "../../../../core/media";
 import { SITE_URL, listPosts } from "../../../../core/posts";
-
-const ORIGIN_OK = /^(https:\/\/([a-z0-9-]+\.)*josefyang\.com|http:\/\/localhost:\d+)$/;
-
-function cors(request: Request): Record<string, string> {
-  const origin = request.headers.get("Origin") ?? "";
-  const h: Record<string, string> = { Vary: "Origin" };
-  if (ORIGIN_OK.test(origin)) { h["Access-Control-Allow-Origin"] = origin; h["Access-Control-Allow-Methods"] = "GET, OPTIONS"; h["Access-Control-Allow-Headers"] = "Content-Type"; h["Access-Control-Max-Age"] = "86400"; }
-  return h;
-}
+import { cors } from "../../../../core/public-api";
 
 const notAllowed: APIRoute = ({ request }) => new Response(JSON.stringify({ error: "method not allowed" }), { status: 405, headers: { ...cors(request), Allow: "GET, OPTIONS", "Content-Type": "application/json" } });
 export const POST = notAllowed;
@@ -37,6 +29,7 @@ export const GET: APIRoute = async ({ request, url }) => {
     limit,
     mediaBase: env.MEDIA_BASE_URL ? mediaBase(env.MEDIA_BASE_URL) : `${url.origin}/media`,
     siteUrl: env.SITE_URL || SITE_URL,
+    gameHost: env.GAME_HOST || undefined,
   });
   return new Response(JSON.stringify({ format: "josefyang-posts/1", posts }), {
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=300", ...cors(request) },

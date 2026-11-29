@@ -8,7 +8,7 @@ import { hubFields } from "../../core/game-fields";
 import { hubPosts, loadHub } from "../../core/games";
 const mode = Astro.locals.mode;
 const { settings, hub, games } = await loadHub(env.DB, mode);
-const posts = await hubPosts(env.DB, mode, { limit: 5 });
+const posts = await hubPosts(env.DB, mode, { limit: 5, gameHost: env.GAME_HOST || undefined, siteUrl: env.SITE_URL || undefined });
 const lead = games.find((g) => g.game.featured) ?? games[0];
 const rest = games.filter((g) => g !== lead);
 ---

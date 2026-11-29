@@ -27,6 +27,10 @@ export const gameFields = {
   }, 0, 8),
   trailer: f.video("Trailer (short MP4)", "Trailer clip, added later"),
   trailerPoster: f.image("Trailer poster", "16 / 9", ["fill"], "Trailer poster, 16:9"),
+  priority: f.number("Priority for future catalogs (−2 lower, 0 neutral, +2 higher)", -2, 2),
+  releaseNotes: f.body("Release notes (optional)", { max: 600, maxLines: 10, multiline: true, optional: true }),
+  seoTitle: f.label("Search title (optional)", { max: 70, maxLines: 1, optional: true }),
+  seoDescription: f.body("Search description (optional)", { max: 200, maxLines: 3, optional: true }),
 };
 
 export type GameFields = Content<typeof gameFields>;
@@ -47,12 +51,19 @@ export const gameDefaults = (name = "[Game name]"): GameFields => ({
   screenshots: [],
   trailer: noVideo(),
   trailerPoster: noImage("fill"),
+  priority: 0,
+  releaseNotes: t(""),
+  seoTitle: t(""),
+  seoDescription: t(""),
 });
 
 /** A game as stored in games.draft_json / published_json. The slug lives in the doc so a draft rename never moves the live URL. */
 export interface GameDoc { slug: string; game: GameFields }
 
 /* ---------- hub page copy (settings key "games_hub", edited in Admin → Game hub text) ---------- */
+
+/** Neutral priority: legacy and untouched games rank only by manual order. */
+export const NEUTRAL_PRIORITY = 0;
 
 export const hubFields = {
   brand: f.label("Header name (top left)", { max: 40, maxLines: 1 }),

@@ -364,6 +364,7 @@ export function PageEditor({ page, onPublished, focusSection, entryPreviewId, on
   const { toast } = useAdmin();
   const [reloadKey, setReloadKey] = useState(0);
   const [publishing, setPublishing] = useState(false);
+  const [stale, setStale] = useState("");
   const [dirty, setDirty] = useState(page.dirty);
   const [serverProblems, setServerProblems] = useState<Problem[]>([]);
   const [focus, setFocus] = useState<FocusReq | null>(null);
@@ -421,13 +422,14 @@ export function PageEditor({ page, onPublished, focusSection, entryPreviewId, on
     try {
       await a.flush();
       if (a.isDirty()) { toast("Wait for the draft to save before publishing."); return; }
-      await api("POST", "pages/" + page.id + "/publish", {});
+      setStale("");
+      await api("POST", "pages/" + page.id + "/publish", { updatedAt: a.rev() });
       setDirty(a.isDirty());
       setServerProblems([]);
       toast((PAGE_NAMES[page.id] ?? page.id) + " is live.");
       onPublished();
     } catch (e) {
-      if (isApiError(e)) { setServerProblems(e.problems ?? []); toast(e.error); }
+      if (isApiError(e)) { setServerProblems(e.problems ?? []); toast(e.error); if (e.status === 409) setStale(e.error); }
       else toast("Could not publish this page.");
     } finally { setPublishing(false); }
   }
@@ -458,7 +460,7 @@ export function PageEditor({ page, onPublished, focusSection, entryPreviewId, on
           title="Adds On my bench after the floor and hides the two older sections in the draft. The live page changes only when you publish.">Use the new Home layout</button>}
         {route && <button type="button" aria-pressed={!editMode} onClick={() => setEditMode((v) => !v)}>{editMode ? "Preview interactions" : "Back to editing"}</button>}
       </div>
-      <StatusBar status={a.status} savedAt={a.savedAt} error={a.error} problems={a.problems.length ? a.problems : serverProblems} onPublish={publish} publishing={publishing} dirty={dirty}
+      <StatusBar status={a.status} savedAt={a.savedAt} error={a.error} problems={a.problems.length ? a.problems : serverProblems} onPublish={publish} publishing={publishing} dirty={dirty} stale={stale}
         extra={<button type="button" onClick={() => void a.flush().catch(() => { /* The save status shows the error. */ })} disabled={a.status === "saving" || !a.isDirty()}>Save draft</button>} />
     </header>
     <div class="visual-workspace-body">

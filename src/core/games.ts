@@ -37,7 +37,7 @@ export interface HubData { settings: SiteSettings; hub: HubCopy; games: GameReco
 export async function loadHub(db: D1Database, mode: Mode): Promise<HubData> {
   const [settingsRes, gamesRes, hubRes] = await db.batch([
     db.prepare("SELECT key, draft_json, published_json FROM settings"),
-    db.prepare("SELECT id, slug, draft_json, published_json, sort, updated_at, published_at FROM games WHERE deleted_at IS NULL ORDER BY sort ASC, updated_at ASC"),
+    db.prepare("SELECT id, slug, draft_json, published_json, sort, updated_at, published_at FROM games WHERE deleted_at IS NULL ORDER BY sort ASC, id ASC"),
     db.prepare("SELECT draft_json, published_json FROM settings WHERE key = ?").bind(HUB_KEY),
   ]);
   const settings = settingsFromRows((settingsRes?.results ?? []) as { key: string; draft_json: string; published_json: string | null }[], mode);
@@ -45,6 +45,19 @@ export async function loadHub(db: D1Database, mode: Mode): Promise<HubData> {
   const hub = hubFromJson(mode === "draft" ? hubRow?.draft_json : hubRow?.published_json);
   const games = ((gamesRes?.results ?? []) as unknown as GameRow[]).map((r) => gameFromRow(r, mode)).filter((g): g is GameRecord => g !== null);
   return { settings, hub, games };
+}
+
+/** Today's hub lead: the first Featured game in manual order, else the first game (src/pages/hub/index.astro). */
+export function leadOf<T extends { id: string; featured: boolean }>(items: T[]): string | null {
+  return (items.find((g) => g.featured) ?? items[0])?.id ?? null;
+}
+
+/**
+ * Ranking for future catalog consumers (josefyang-catalog/1): priority (higher first, 0 = neutral), then manual order,
+ * then id. With every priority neutral this is exactly the manual order, so the legacy grid is unchanged.
+ */
+export function rankGames<T extends { id: string; priority: number; order: number }>(items: T[]): T[] {
+  return [...items].sort((a, b) => b.priority - a.priority || a.order - b.order || a.id.localeCompare(b.id));
 }
 
 /** Public URL of the catalog or one game: the game host, or the local /hub routes without GAME_HOST (src/lib/game-host.ts). */
@@ -72,9 +85,9 @@ export function isPlayUrl(u: string): boolean {
 /* ---------- devlog posts (src/core/posts.ts) ---------- */
 
 /** Latest devlogs for the hub (all games) or one game. A failing feed never breaks the page. */
-export async function hubPosts(db: D1Database, mode: Mode, o: { game?: string; limit: number }): Promise<PublicPost[]> {
+export async function hubPosts(db: D1Database, mode: Mode, o: { game?: string; limit: number; gameHost?: string; siteUrl?: string }): Promise<PublicPost[]> {
   try {
-    return await listPosts(db, { mode, site: "games", game: o.game, limit: o.limit });
+    return await listPosts(db, { mode, site: "games", game: o.game, limit: o.limit, gameHost: o.gameHost, siteUrl: o.siteUrl, mediaBase: mode === "draft" ? "/preview/media" : undefined });
   } catch (e) {
     console.error("[games] listPosts failed", e);
     return [];

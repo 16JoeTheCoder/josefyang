@@ -87,6 +87,8 @@ export interface PublicPost {
   cover: { src: string; w: number; h: number; alt: string } | null;
   build: { slug: string; title: string } | null;
   game: string | null; html: string; readMinutes: number | null;
+  /** Stable game id when the post is tied to a known game (Phase 2); null for none or an unknown legacy slug. */
+  gameId: string | null;
 }
 export interface ListPostsOpts {
   mode: "published" | "draft";
@@ -98,15 +100,30 @@ export interface ListPostsOpts {
   mediaBase?: string;
   /** Origin used for `url`. Default https://josefyang.com. */
   siteUrl?: string;
+  /** Catalog host for the canonical of game-only posts (`https://<host>/devlog/<slug>`); without it `<siteUrl>/hub/devlog/<slug>`. */
+  gameHost?: string;
   /** For tests. */
   now?: Date;
+}
+
+/** Canonical article URL: main for posts shown on the portfolio; the catalog for game-only posts (never a main 404). */
+export function postUrl(sites: string[], slug: string, siteUrl: string, gameHost?: string): string {
+  if (sites.includes("main")) return `${siteUrl}/devlog/${slug}`;
+  return gameHost ? `https://${gameHost}/devlog/${slug}` : `${siteUrl}/hub/devlog/${slug}`;
+}
+
+/** The game a `game=<slug>` filter means: a live or draft game slug, or an old (aliased) address. Null = legacy text only. */
+export async function resolveGameId(db: D1Database, slug: string): Promise<string | null> {
+  const r = await db.prepare(`SELECT id FROM games WHERE slug = ? AND deleted_at IS NULL
+    UNION ALL SELECT a.owner_id FROM slug_aliases a JOIN games g ON g.id = a.owner_id WHERE a.owner_type = 'game' AND a.slug = ? AND g.deleted_at IS NULL LIMIT 1`).bind(slug, slug).first<{ id: string }>();
+  return r?.id ?? null;
 }
 
 interface Row {
   slug: string | null; id: string; title: string; excerpt: string; body: string; type: string; tags_json: string; sites_json: string;
   game_slug: string | null; blocks_json: string | null; hero_media_id: string | null; entry_date: string | null; created_at: number;
   read_minutes: number | null; build_slug: string | null; build_meta: string | null;
-  tag_ids_json: string | null; draft_json?: string | null;
+  tag_ids_json: string | null; draft_json?: string | null; game_id?: string | null; game_current_slug?: string | null;
 }
 
 export async function listPosts(db: D1Database, o: ListPostsOpts): Promise<PublicPost[]> {
@@ -117,21 +134,25 @@ export async function listPosts(db: D1Database, o: ListPostsOpts): Promise<Publi
     where.push("d.status = 'published' AND (d.publish_at IS NULL OR d.publish_at <= ?)");
     args.push((o.now ?? new Date()).toISOString());
     if (o.site) { where.push("d.sites_json LIKE ?"); args.push(`%"${o.site}"%`); }
-    if (o.game) { where.push("d.game_slug = ?"); args.push(o.game); }
+    if (o.game) {
+      const gid = await resolveGameId(db, o.game);
+      if (gid) { where.push("(d.game_id = ? OR (d.game_id IS NULL AND d.game_slug = ?))"); args.push(gid, o.game); }
+      else { where.push("d.game_slug = ?"); args.push(o.game); }
+    }
     if (o.type) { where.push("d.type = ?"); args.push(o.type); }
   }
   const limit = Math.min(100, Math.max(1, Math.floor(o.limit ?? 50)));
   const buildId = isPublic ? "d.build_id" : `CASE WHEN JSON_VALID(d.draft_json) THEN
     CASE WHEN JSON_TYPE(d.draft_json, '$.build_id') IS NOT NULL THEN JSON_EXTRACT(d.draft_json, '$.build_id') ELSE d.build_id END
     ELSE d.build_id END`;
-  const sql = `SELECT d.*, b.slug AS build_slug, ${isPublic ? "b.published_json" : "b.draft_json"} AS build_meta
-    FROM devlog d LEFT JOIN builds b ON b.id = ${buildId} AND b.deleted_at IS NULL
-    ${isPublic ? `WHERE ${where.join(" AND ")} ORDER BY d.entry_date DESC, d.created_at DESC LIMIT ${limit}` : ""}`;
+  const sql = `SELECT d.*, b.slug AS build_slug, ${isPublic ? "b.published_json" : "b.draft_json"} AS build_meta, g.slug AS game_current_slug
+    FROM devlog d LEFT JOIN builds b ON b.id = ${buildId} AND b.deleted_at IS NULL LEFT JOIN games g ON g.id = d.game_id AND g.deleted_at IS NULL
+    ${isPublic ? `WHERE ${where.join(" AND ")} ORDER BY d.entry_date DESC, d.created_at DESC LIMIT ${limit}` : "WHERE d.deleted_at IS NULL"}`;
   const [postResult, terms] = await db.batch([db.prepare(sql).bind(...args), db.prepare(TAXONOMY_SQL)]);
   const taxonomy = new Map(((terms?.results ?? []) as unknown as TaxonomyTerm[]).map((term) => [term.id, term]));
   const rows = (postResult?.results ?? []) as unknown as Row[];
   const posts = isPublic ? rows : rows.map(postDraft).filter((r) => (!o.site || stringList(r.sites_json).includes(o.site)) &&
-    (!o.game || r.game_slug === o.game) && (!o.type || r.type === o.type))
+    (!o.game || r.game_slug === o.game || r.game_current_slug === o.game) && (!o.type || r.type === o.type))
     .sort((a, b) => (b.entry_date ?? "").localeCompare(a.entry_date ?? "") || b.created_at - a.created_at).slice(0, limit);
   const mb = o.mediaBase ?? "/media";
   const site = (o.siteUrl ?? SITE_URL).replace(/\/$/, "");
@@ -156,9 +177,10 @@ export async function listPosts(db: D1Database, o: ListPostsOpts): Promise<Publi
       excerpt: r.excerpt || (text.length > 180 ? `${text.slice(0, 177).trimEnd()}…` : text),
       date: r.entry_date ?? new Date(r.created_at).toISOString().slice(0, 10),
       tags: r.tag_ids_json == null ? stringList(r.tags_json) : assignedTerms(r.tag_ids_json, taxonomy, "tag").map((term) => term.name),
-      url: `${site}/devlog/${slug}`, cover,
+      url: postUrl(stringList(r.sites_json), slug, site, o.gameHost), cover,
       build: r.build_slug && r.build_meta ? { slug: r.build_slug, title: buildTitle } : null,
-      game: r.game_slug, html, readMinutes: doc ? readMinutesFor(text) : r.read_minutes,
+      game: r.game_current_slug ?? r.game_slug, gameId: r.game_current_slug ? r.game_id ?? null : null,
+      html, readMinutes: doc ? readMinutesFor(text) : r.read_minutes,
     };
   });
 }
