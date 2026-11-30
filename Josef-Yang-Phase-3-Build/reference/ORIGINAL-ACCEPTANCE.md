@@ -1,0 +1,10 @@
+# Phase 3 local acceptance
+
+Record PASS / FAIL / BLOCKED with evidence. Use every relevant Phase 1/2 receipt artifact and preserve their behavioral contracts.
+- Dashboard cold route shows useful live counts and pending work with links. Deep links/history/retries work. Confirm no Tiptap/ZIP chunk, full payload or provider request before needed. Compare compressed initial JS and requests against the equivalent baseline and explain any performance exceptions.
+- Pages/Projects/Devlog/Games open existing records and preserve edit/preview distinction. Workspaces tested desktop, tablet and mobile, with filters, keyboard and focus/selection after saving. Project and Game show live vs draft, revision history and publication readiness.
+- Project, Game and Devlog complete a real draft/preview/publish cycle including schedule/cancel, stale edit, restoration and Trash. Legacy structured/rich records and tags/Failure render. Cross-host and privacy proofs still pass.
+- CLI and browser share reliable validation. Known good full and single-section archives, full round trip, malformed or oversized real files, no alt, newer draft, conflict, cancellation, retry, interrupted partial asset, insertion/replacement preserving other live content. UI stays responsive for near-limit valid archives. No unsupported executable blocks.
+- Media one-use and selected replacement with live staging and historical/scheduled retention. New staged direct read blocked; responsive, accessible picker and usage pagination; cleanup/retry verified.
+- SEO defaults/overrides, social preview, canonical, redirect collision and sitemap against published and old slugs. Analytics real links, optional actual/fixture contract with disclaimed configuration, timezone/filters, no-credentials, stale and empty/error tests; screenshots contain no secrets.
+- Repeat core route, Devlog v1 compatibility, media/privacy, catalog provider/fixture and mobile benchmarks; run check/test/build. Include final portable patch/receipt, rollback and external-only work.
