@@ -249,3 +249,5 @@ Effective title/description/canonical/social image/indexable + local issues for 
 Evidence case study template; Dashboard show/hide preference.
 
 ## Done = Phase 3 ACCEPTANCE (PASS/FAIL/BLOCKED with evidence) + regression + continuation folder.
+
+Status 1 Dec 2026: P0–P5 implemented and verified locally (see log.md, decisions D36–D46). Optional Evidence case study starter and Dashboard show/hide were not built (first to drop). Continuation: `Phase-3-Continuation/` in the session scratchpad. Production rollout pending Josef's go-ahead (migration 0010, then deploy).
