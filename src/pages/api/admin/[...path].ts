@@ -14,7 +14,7 @@ import {
   validateSections, validateSettings,
 } from "../../../core/content";
 import { BUILD_LAYOUT, PAGE_IDS, defaultSections, devlogFromRow, now, sectionsFromModules, uid, type DevlogRow } from "../../../core/db";
-import { mediaRefs, publishProblems, withDefaults } from "../../../core/fields";
+import { mediaRefs, publishProblems, withDefaults, type Problem } from "../../../core/fields";
 import type { Section } from "../../../core/module";
 import { getModule, modules } from "../../../core/registry";
 import { gameDefaults, gameFields } from "../../../core/game-fields";
@@ -26,6 +26,11 @@ import { buildLive, devlogDependents, DEVLOG_COLUMNS, type DevlogDoc } from "../
 import { cancelSchedule, listSchedules, releaseDue, reschedule, scheduleOut, type ScheduleOwner, type ScheduleRow } from "../../../core/schedule";
 import { captureStatements, DEFAULT_TZ } from "../../../core/schedule";
 import { capture, isUnique, offlineStmts, restoreTrashed, scheduleBody, STALE } from "../../../core/lifecycle";
+import { commitLeaseStmt, leaseState, leaseToken, LEASE_TTL, mediaOut, mediaPage, mediaUses, parseMediaQuery, releaseLeases, replaceUses, type MediaRow } from "../../../core/media-lib";
+import { dashboardSummary } from "../../../core/dashboard";
+import { seoReport } from "../../../core/seo";
+import { PAGE_ROUTES_PUBLIC, catalogPostUrl, hostOf, type Review } from "../../../core/review";
+import { devlogRefs as devlogDocRefs } from "../../../core/publishing";
 
 type Ctx = APIContext;
 const db = () => env.DB;
@@ -293,12 +298,13 @@ async function scheduleBuild(_ctx: Ctx, id: string, b: z.infer<typeof scheduleBo
 
 /** Import commit (project pack v1): one guarded write against the revision the dry run reviewed. */
 async function importBuild(ctx: Ctx) {
-  const b = await body(ctx, z.object({ doc: buildDocShape, target: z.object({ id: z.string().max(64), updatedAt: z.number() }).nullable() }));
+  const b = await body(ctx, z.object({ doc: buildDocShape, target: z.object({ id: z.string().max(64), updatedAt: z.number() }).nullable(), lease: z.string().max(64).optional() }));
   if (isResp(b)) return b;
   const doc = await checkBuildDoc(b.doc, b.target?.id ?? null);
   if (isResp(doc)) return doc.status === 422 && !b.target ? fail(409, `Another project now uses /builds/${b.doc.slug}. Check the pack again.`) : doc;
   if (b.target) {
-    const t = await writeBuildDraft(b.target.id, b.target.updatedAt, doc, (g, at) => [snapshotStmt(db(), g, "build", b.target!.id, doc, "import", at)]);
+    const lease = leaseToken(b.lease);
+    const t = await writeBuildDraft(b.target.id, b.target.updatedAt, doc, (g, at) => [snapshotStmt(db(), g, "build", b.target!.id, doc, "import", at), ...(lease ? [commitLeaseStmt(db(), g, lease)] : [])]);
     if (t === null) return fail(409, "This project changed after you checked the pack. Nothing was imported; check the pack again.");
     return json({ id: b.target.id, slug: doc.slug, updatedAt: t, created: false, problems: [...buildProblems(doc.meta), ...sectionProblems(doc.sections)] });
   }
@@ -313,6 +319,7 @@ async function importBuild(ctx: Ctx) {
       db().prepare("INSERT INTO builds (id, slug, kind, status, featured, template_id, template_ver, draft_json, updated_at, title, save_token) VALUES (?, ?, 'hardware', 'in_progress', 0, ?, ?, ?, ?, ?, ?)")
         .bind(id, doc.slug, tpl.id, tpl.version, JSON.stringify(doc), t, String((doc.meta as { title?: { value?: string } }).title?.value ?? doc.slug).slice(0, 40), token),
       ...draftUsage(db(), g, "build", id, [...buildMedia(doc.meta), ...sectionMedia(doc.sections)]),
+      ...(leaseToken(b.lease) ? [commitLeaseStmt(db(), g, leaseToken(b.lease)!)] : []),
     ]);
   } catch (e) {
     if (isUnique(e, "builds.slug")) return fail(409, `Another project now uses /builds/${doc.slug}. Check the pack again.`);
@@ -416,6 +423,8 @@ async function saveSetting(ctx: Ctx, key: string) {
 /** Revision signature of all settings rows (a publish only applies if nothing was saved since it read them). */
 const SETTINGS_SIG = "(SELECT COALESCE(GROUP_CONCAT(key || ':' || updated_at, ','), '') FROM (SELECT key, updated_at FROM settings WHERE key != '__publish' ORDER BY key))";
 
+const SETTINGS_GUARD = "EXISTS (SELECT 1 FROM settings WHERE key = '__publish' AND save_token = ?)";
+
 async function publishSettings(ctx: Ctx) {
   const sig = (await db().prepare(`SELECT ${SETTINGS_SIG} AS sig`).first<{ sig: string }>())?.sig ?? "";
   const all = await getSettings();
@@ -431,9 +440,12 @@ async function publishSettings(ctx: Ctx) {
   const [lock] = await db().batch([
     db().prepare(`INSERT INTO settings (key, draft_json, updated_at, save_token) SELECT '__publish', '{}', ?, ? WHERE ${SETTINGS_SIG} = ?
       ON CONFLICT(key) DO UPDATE SET save_token = excluded.save_token, updated_at = excluded.updated_at`).bind(t, token, sig),
-    ...Object.entries(all).map(([k, s]) => guarded(db(),
-      "INSERT INTO settings (key, draft_json, published_json, updated_at) SELECT ?, ?, ?, ? WHERE 1 ON CONFLICT(key) DO UPDATE SET published_json = excluded.draft_json",
-      [k, JSON.stringify(s.value), JSON.stringify(s.value), s.updatedAt || t], g)),
+    // The token guard must sit in both WHERE clauses: appended after `DO UPDATE SET x = …` it would become part of
+    // the SET expression and store a boolean (the Phase 2 bug fixed in Phase 3, D45).
+    ...Object.entries(all).map(([k, s]) => db().prepare(
+      `INSERT INTO settings (key, draft_json, published_json, updated_at) SELECT ?, ?, ?, ? WHERE ${SETTINGS_GUARD}
+       ON CONFLICT(key) DO UPDATE SET published_json = excluded.draft_json WHERE ${SETTINGS_GUARD}`)
+      .bind(k, JSON.stringify(s.value), JSON.stringify(s.value), s.updatedAt || t, token, token)),
     exposeMedia(db(), g, t, refs.map((r) => r.mediaId), refKeys(JSON.stringify(values))),
     ...(cvKey.startsWith("cv/") ? [guarded(db(), "INSERT OR IGNORE INTO public_files (key, public_at) SELECT ?, ? WHERE 1", [cvKey, t], g)] : []),
     snapshotStmt(db(), g, "settings", "all", values, "publish", t),
@@ -818,7 +830,15 @@ async function uploadMedia(ctx: Ctx) {
   const transparent = form.get("transparent") === "1";
   const existing = await db().prepare("SELECT m.*, (SELECT COUNT(*) FROM media_usage u WHERE u.media_id = m.id) AS uses FROM media m WHERE key_prefix = ? OR original_key = ? LIMIT 1")
     .bind(key, `${key}/orig.${ext}`).first<MediaRow>();
-  if (existing) return json(mediaOut(existing), 200);
+  if (existing) {
+    // Same bytes as a row still pending under an import lease: a second claimant (another import or a plain upload)
+    // makes it an ordinary private upload, so canceling the first import can't delete a file the second one uses (D46).
+    if (existing.lease_until != null) {
+      await db().prepare("UPDATE media SET lease_until = NULL WHERE id = ? AND lease_until IS NOT NULL").bind(existing.id).run();
+      existing.lease_until = null;
+    }
+    return json(mediaOut(existing), 200);
+  }
   const widths = variants.map((x) => x.w).sort((a, b) => a - b);
   await Promise.all([
     env.MEDIA.put(`${key}/orig.${ext}`, buf, { httpMetadata: { contentType: type } }),
@@ -826,117 +846,21 @@ async function uploadMedia(ctx: Ctx) {
   ]);
   const id = uid();
   const t = now();
-  await db().prepare("INSERT INTO media (id, original_key, key_prefix, variants_json, width, height, alt_default, bytes, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM media WHERE key_prefix = ?)")
-    .bind(id, `${key}/orig.${ext}`, key, JSON.stringify({ widths, transparent, name: original.name.slice(0, 120) }), w, h, alt, original.size, t, key).run();
+  const lease = leaseToken(form.get("lease"));
+  await db().prepare("INSERT INTO media (id, original_key, key_prefix, variants_json, width, height, alt_default, bytes, created_at, name, lease_token, lease_until) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM media WHERE key_prefix = ?)")
+    .bind(id, `${key}/orig.${ext}`, key, JSON.stringify({ widths, transparent, name: original.name.slice(0, 120) }), w, h, alt, original.size, t, original.name.slice(0, 120), lease, lease ? t + LEASE_TTL : null, key).run();
   const row = await db().prepare("SELECT m.*, 0 AS uses FROM media m WHERE key_prefix = ? LIMIT 1").bind(key).first<MediaRow>();
   return json(mediaOut(row!), 201);
 }
 
-interface MediaRow { id: string; original_key: string; variants_json: string; width: number | null; height: number | null; alt_default: string | null; bytes: number | null; created_at: number; uses?: number; public_at?: number | null; legacy_exposed?: number }
-function mediaOut(r: MediaRow) {
-  const v = parse<{ widths?: number[]; transparent?: boolean; name?: string }>(r.variants_json, {});
-  const parts = r.original_key.split("/");
-  return { id: r.id, key: parts.slice(0, 2).join("/"), original: parts[2], widths: v.widths ?? [], transparent: !!v.transparent, name: v.name ?? "", w: r.width, h: r.height, alt: r.alt_default ?? "", bytes: r.bytes, createdAt: r.created_at, uses: r.uses ?? 0, public: r.public_at != null, legacyExposed: !!r.legacy_exposed };
-}
-
 async function listMedia() {
-  const r = await db().prepare("SELECT m.*, (SELECT COUNT(*) FROM media_usage u WHERE u.media_id = m.id) AS uses FROM media m ORDER BY created_at DESC").all<MediaRow>();
+  const r = await db().prepare("SELECT m.*, (SELECT COUNT(*) FROM media_usage u WHERE u.media_id = m.id) AS uses FROM media m WHERE m.lease_until IS NULL ORDER BY created_at DESC").all<MediaRow>();
   return r.results.map(mediaOut);
 }
 
 async function usage(id: string) {
   const r = await db().prepare("SELECT owner_type, owner_id, field_path FROM media_usage WHERE media_id = ? ORDER BY owner_type, owner_id").bind(id).all();
   return r.results;
-}
-
-/** Replace everywhere (architecture §12.3): swap the chosen usages in one batch; a version row per owner makes it undoable. */
-async function replaceEverywhere(ctx: Ctx, id: string) {
-  const b = await body(ctx, z.object({ withId: z.string(), usages: z.array(z.object({ owner_type: z.string(), owner_id: z.string(), field_path: z.string() })).min(1) }));
-  if (isResp(b)) return b;
-  const nm = await db().prepare("SELECT * FROM media WHERE id = ?").bind(b.withId).first<MediaRow>();
-  if (!nm) return fail(404, "Replacement image not found");
-  const repl = mediaOut(nm);
-  const swap = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(swap);
-    if (v && typeof v === "object") {
-      const o = v as Record<string, unknown>;
-      if ("mediaId" in o && o.mediaId === id) return { ...o, mediaId: repl.id, key: repl.key, widths: repl.widths, original: repl.original, w: repl.w ?? undefined, h: repl.h ?? undefined, transparent: repl.transparent };
-      return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, swap(x)]));
-    }
-    return v;
-  };
-  const owners = [...new Set(b.usages.map((u) => `${u.owner_type}|${u.owner_id}`))];
-  const stmts: D1PreparedStatement[] = [];
-  const t = now();
-  for (const o of owners) {
-    const [type, oid] = o.split("|") as [string, string];
-    const paths = b.usages.filter((u) => u.owner_type === type && u.owner_id === oid).map((u) => u.field_path);
-    // Swap only within the chosen field paths' top-level owner. Field paths are informational; we swap per owner.
-    if (type === "page") {
-      const r = await db().prepare("SELECT draft_json FROM pages WHERE id = ?").bind(oid).first<{ draft_json: string }>();
-      if (!r) continue;
-      stmts.push(db().prepare("INSERT INTO versions (owner_type, owner_id, snapshot_json, reason, created_at) VALUES ('page', ?, ?, 'replace-everywhere', ?)").bind(oid, r.draft_json, t));
-      stmts.push(db().prepare("UPDATE pages SET draft_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(swapPaths(parse(r.draft_json, []), paths, swap, "sections")), t, oid));
-    } else if (type === "build") {
-      const r = await db().prepare("SELECT draft_json FROM builds WHERE id = ?").bind(oid).first<{ draft_json: string }>();
-      if (!r) continue;
-      stmts.push(db().prepare("INSERT INTO versions (owner_type, owner_id, snapshot_json, reason, created_at) VALUES ('build', ?, ?, 'replace-everywhere', ?)").bind(oid, r.draft_json, t));
-      stmts.push(db().prepare("UPDATE builds SET draft_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(swapPaths(parse(r.draft_json, {}), paths, swap)), t, oid));
-    } else if (type === "settings") {
-      const r = await db().prepare("SELECT draft_json FROM settings WHERE key = ?").bind(oid).first<{ draft_json: string }>();
-      if (!r) continue;
-      stmts.push(db().prepare("UPDATE settings SET draft_json = ?, updated_at = ? WHERE key = ?").bind(JSON.stringify(swap(parse(r.draft_json, {}))), t, oid));
-    } else if (type === "game") {
-      const r = await db().prepare("SELECT draft_json FROM games WHERE id = ?").bind(oid).first<{ draft_json: string }>();
-      if (!r) continue;
-      stmts.push(db().prepare("UPDATE games SET draft_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(swap(parse(r.draft_json, {}))), t, oid));
-    } else if (type !== "devlog") {
-      continue; // unknown owner: leave its usage rows alone so the old media stays protected
-    } else if (type === "devlog") {
-      const row = await db().prepare("SELECT * FROM devlog WHERE id = ?").bind(oid).first<DevlogRow>();
-      if (!row) continue;
-      const current = postDraft(row);
-      const changes = {
-        hero_media_id: current.hero_media_id ? JSON.stringify(swap(parse(current.hero_media_id, null))) : null,
-        media_ids: JSON.stringify(swap(parse(current.media_ids, []))),
-        blocks_json: current.blocks_json ? JSON.stringify(swap(parse(current.blocks_json, null))) : null,
-      };
-      const token = uid();
-      const stamp = Math.max(t, row.updated_at + 1);
-      const edited = devlogFromRow({ ...current, ...changes }, [], new Map());
-      if (row.status === "published") {
-        const draft = { ...parse<Record<string, unknown>>(row.draft_json, {}), ...changes };
-        stmts.push(db().prepare("UPDATE devlog SET draft_json = ?, updated_at = ?, save_token = ? WHERE id = ? AND updated_at = ?")
-          .bind(JSON.stringify(draft), stamp, token, oid, row.updated_at));
-        stmts.push(...devlogUsage(oid, [...devlogRefs(devlogFromRow(row, [], new Map())), ...devlogRefs(edited, "draft.")], token));
-      } else {
-        stmts.push(db().prepare("UPDATE devlog SET hero_media_id = ?, media_ids = ?, blocks_json = ?, updated_at = ?, save_token = ? WHERE id = ? AND updated_at = ?")
-          .bind(changes.hero_media_id, changes.media_ids, changes.blocks_json, stamp, token, oid, row.updated_at));
-        stmts.push(...devlogUsage(oid, devlogRefs(edited), token));
-      }
-      continue;
-    }
-    for (const p of paths) {
-      stmts.push(db().prepare("DELETE FROM media_usage WHERE media_id = ? AND owner_type = ? AND owner_id = ? AND field_path = ?").bind(id, type, oid, p));
-      stmts.push(db().prepare("INSERT OR IGNORE INTO media_usage (media_id, owner_type, owner_id, field_path) VALUES (?, ?, ?, ?)").bind(repl.id, type, oid, p));
-    }
-  }
-  if (stmts.length) await db().batch(stmts); // one D1 batch = one transaction
-  return json({ replaced: b.usages.length, note: "Drafts updated. Publish the affected pages to make it live." });
-}
-
-/** Applies `swap` only at the given field paths (e.g. "sections[2].content.image", "meta.floorImage"). */
-function swapPaths(doc: unknown, paths: string[], swap: (v: unknown) => unknown, _root?: string): unknown {
-  const clone = structuredClone(doc) as Record<string, unknown> | unknown[];
-  for (const p of paths) {
-    const keys = p.replace(/\[(\d+)\]/g, ".$1").split(".").filter(Boolean);
-    if (Array.isArray(clone) && keys[0] === "sections") keys.shift();
-    let cur: unknown = clone;
-    for (let i = 0; i < keys.length - 1; i++) cur = (cur as Record<string, unknown>)?.[keys[i]!];
-    const last = keys.at(-1)!;
-    if (cur && typeof cur === "object") (cur as Record<string, unknown>)[last] = swap((cur as Record<string, unknown>)[last]);
-  }
-  return clone;
 }
 
 async function deleteMedia(id: string) {
@@ -1066,22 +990,273 @@ async function releaseNow(ctx: Ctx) {
   } catch (e) { console.error("[schedule] release on bootstrap failed", e); return null; }
 }
 
+/* ---------- Phase 3: Studio (review, dashboard, archives, media library) ---------- */
+
+const problemsOf = async (r: Response): Promise<Problem[]> => {
+  const j = await r.clone().json().catch(() => ({})) as { error?: string; problems?: Problem[] };
+  return j.problems?.length ? j.problems : [{ path: "", label: "Release", message: j.error ?? "Can't be released" }];
+};
+
+/** Release Review for a project: the exact revision, what blocks it, where it lands and what is live now. */
+async function reviewBuild(ctx: Ctx, id: string) {
+  const row = await getBuildRow(id);
+  if (!row) return fail(404, "Build not found");
+  const out = buildOut(row);
+  const ready = await buildPublishBytes(row);
+  const origin = ctx.url.origin;
+  const r: Review = {
+    owner: "build", id, title: out.meta.title.value || "Untitled project", revision: row.updated_at,
+    blocking: isResp(ready) ? await problemsOf(ready) : [],
+    live: { isLive: !!row.published_json, publishedAt: row.published_at, url: row.published_json ? `${origin}/builds/${row.slug}` : null },
+    destinations: [
+      { label: "Project page", url: `${origin}/builds/${out.slug}`, host: hostOf(origin) },
+      { label: "Projects selector" + (out.meta.featured ? " and Home floor" : "") + (out.meta.status === "failed" ? " and Failures" : ""), url: `${origin}/projects`, host: hostOf(origin) },
+    ],
+    preview: `/preview/builds/${out.slug}`,
+    slugChange: row.published_json && row.slug !== out.slug ? { from: row.slug, to: out.slug } : null,
+    schedule: (await pendingFor("build")).get(id) ?? null, tz: DEFAULT_TZ,
+    notes: row.published_json && row.slug !== out.slug ? [`The old address /builds/${row.slug} will redirect to the new one.`] : [],
+  };
+  return json(r);
+}
+
+async function reviewPage(ctx: Ctx, id: string) {
+  const p = await getPage(id);
+  const v = validateSections(p.sections);
+  const blocking = v.ok ? sectionProblems(v.sections) : [{ path: "", label: "Page", message: v.error }];
+  const origin = ctx.url.origin;
+  const route = PAGE_ROUTES_PUBLIC[id] ?? "/";
+  const row = await db().prepare("SELECT published_json IS NOT NULL AS live, published_at FROM pages WHERE id = ?").bind(id).first<{ live: number; published_at: number | null }>();
+  const r: Review = {
+    owner: "page", id, title: id, revision: p.updatedAt, blocking,
+    live: { isLive: !!row?.live, publishedAt: row?.published_at ?? null, url: row?.live ? origin + route : null },
+    destinations: [{ label: id === "entry" ? "Every Devlog entry page" : "Page", url: origin + route, host: hostOf(origin) }],
+    preview: id === "entry" ? null : `/preview${route === "/" ? "" : route}`, slugChange: null, schedule: null, tz: DEFAULT_TZ,
+    notes: p.updatedAt === 0 ? ["This page has never been saved; publishing makes the default layout live."] : [],
+  };
+  return json(r);
+}
+
+async function reviewDevlog(ctx: Ctx, id: string) {
+  const row = await db().prepare("SELECT * FROM devlog WHERE id = ? AND deleted_at IS NULL").bind(id).first<DevlogRow & { live_gen: number }>();
+  if (!row) return fail(404, "Entry not found");
+  const doc = devlogDraftDoc(row);
+  const entry = devlogFromRow(postDraft(row), [], new Map());
+  const blocking: Problem[] = [];
+  if (!String(doc.title ?? "").trim()) blocking.push({ path: "title", label: "Title", message: "Give the post a title" });
+  if (!doc.slug) blocking.push({ path: "slug", label: "Web address", message: "Give the post a web address" });
+  const missingAlt = [entry.hero, ...entry.images].some((im) => im?.mediaId && !String(im.alt ?? "").trim()) || blockMediaRefs(entry.blocks ?? null).some((m) => !m.alt.trim());
+  if (missingAlt) blocking.push({ path: "media", label: "Photos", message: "Add alt text to every photo" });
+  if (doc.slug) {
+    const clash = await db().prepare("SELECT 1 FROM devlog WHERE slug = ? AND id != ?").bind(doc.slug, id).first();
+    if (clash) blocking.push({ path: "slug", label: "Web address", message: "Another entry already uses this address" });
+  }
+  const origin = ctx.url.origin;
+  const sites = parse<string[]>(String(doc.sites_json ?? "[\"main\"]"), ["main"]);
+  const slug = String(doc.slug ?? "");
+  const gameOnly = !sites.includes("main");
+  const live = row.status === "published";
+  const liveUrl = live && row.slug ? (parse<string[]>(row.sites_json, ["main"]).includes("main") ? `${origin}/devlog/${row.slug}` : catalogPostUrl(env.GAME_HOST || undefined, origin, row.slug)) : null;
+  const destinations = [
+    ...(sites.includes("main") ? [{ label: "Devlog post (main site)", url: `${origin}/devlog/${slug}`, host: hostOf(origin) }] : []),
+    ...(sites.includes("games") ? [{ label: gameOnly ? "Game catalog post (canonical)" : "Game catalog feed", url: catalogPostUrl(env.GAME_HOST || undefined, origin, slug), host: hostOf(catalogPostUrl(env.GAME_HOST || undefined, origin, slug)) }] : []),
+  ];
+  const r: Review = {
+    owner: "devlog", id, title: String(doc.title ?? "") || "Untitled post", revision: row.updated_at, blocking,
+    live: { isLive: live, publishedAt: row.published_at ?? null, url: liveUrl },
+    destinations, preview: slug ? `/preview/devlog/${slug}` : null,
+    slugChange: live && row.slug && row.slug !== slug ? { from: row.slug, to: slug } : null,
+    schedule: (await pendingFor("devlog")).get(id) ?? null, tz: DEFAULT_TZ,
+    notes: [
+      ...(gameOnly ? ["Game-only: kept out of the main Devlog list and RSS; /devlog/" + slug + " redirects to the catalog copy."] : []),
+      ...(live && row.slug && row.slug !== slug ? [`The old address /devlog/${row.slug} will redirect to the new one.`] : []),
+      "Also served to the public posts feed (josefyang-posts/1) for its sites.",
+    ],
+  };
+  return json(r);
+}
+
+/** Duplicate a project as a new draft (never published, not featured). */
+async function duplicateBuild(_ctx: Ctx, id: string) {
+  const row = await getBuildRow(id);
+  if (!row) return fail(404, "Build not found");
+  const src = buildOut(row);
+  const title = `Copy of ${src.meta.title.value}`.slice(0, 40);
+  const base = `${src.slug}`.slice(0, 60).replace(/-$/, "") + "-copy";
+  let slug = base;
+  for (let n = 2; await db().prepare("SELECT 1 FROM builds WHERE slug = ?").bind(slug).first(); n++) slug = `${base}-${n}`;
+  const doc = { slug, meta: { ...src.meta, title: { value: title }, featured: false }, sections: src.sections };
+  const nid = uid();
+  const t = now();
+  const token = uid();
+  const g = guardFor("build", nid, token);
+  await db().batch([
+    db().prepare("INSERT INTO builds (id, slug, kind, status, featured, template_id, template_ver, draft_json, updated_at, title, save_token) VALUES (?, ?, 'hardware', 'in_progress', 0, ?, ?, ?, ?, ?, ?)")
+      .bind(nid, slug, row.template_id, row.template_ver, JSON.stringify(doc), t, title, token),
+    ...draftUsage(db(), g, "build", nid, [...buildMedia(doc.meta), ...sectionMedia(doc.sections)]),
+  ]);
+  return json({ id: nid, slug }, 201);
+}
+
+/** Duplicate a post's current draft as a new draft post. */
+async function duplicateDevlog(_ctx: Ctx, id: string) {
+  const row = await db().prepare("SELECT * FROM devlog WHERE id = ? AND deleted_at IS NULL").bind(id).first<DevlogRow>();
+  if (!row) return fail(404, "Entry not found");
+  const doc = devlogDraftDoc(row);
+  const nid = uid();
+  const title = `Copy of ${String(doc.title ?? "")}`.slice(0, 90);
+  let slug = (String(doc.slug ?? "entry").slice(0, 50).replace(/-$/, "") || "entry") + "-copy";
+  if (await db().prepare("SELECT 1 FROM devlog WHERE slug = ?").bind(slug).first()) slug = slug.slice(0, 51) + "-" + nid.slice(0, 8);
+  const t = now();
+  const copy: Record<string, unknown> = { ...doc, slug, title, publish_at: null, entry_date: new Date(t).toISOString().slice(0, 10) };
+  const cols = DEVLOG_COLUMNS.filter((c) => c in copy);
+  const token = uid();
+  await db().batch([
+    db().prepare(`INSERT INTO devlog (id, ${cols.join(", ")}, status, created_at, updated_at, save_token) VALUES (?, ${cols.map(() => "?").join(", ")}, 'draft', ?, ?, ?)`)
+      .bind(nid, ...cols.map((c) => copy[c] ?? null), t, t, token),
+    ...devlogUsage(nid, devlogDocRefs(copy as DevlogDoc), token),
+  ]);
+  return json({ id: nid, slug }, 201);
+}
+
+const sectionImportShape = z.object({
+  section: z.object({ moduleId: z.string().min(1).max(64), content: z.unknown() }),
+  mode: z.enum(["insert", "replace"]),
+  /** replace: the stable section id whose content is replaced (same module). */
+  targetSectionId: z.string().max(80).optional(),
+  /** insert: the new section goes after this id; "" = at the top; omitted or null = at the end. */
+  afterSectionId: z.string().max(80).nullable().optional(),
+  updatedAt: z.number(),
+  lease: z.string().max(64).optional(),
+});
+
+/** Section archive commit (josefyang-section/1): changes only the inserted or replaced section of the draft. */
+async function importSection(ctx: Ctx, id: string) {
+  const b = await body(ctx, sectionImportShape);
+  if (isResp(b)) return b;
+  const row = await getBuildRow(id);
+  if (!row) return fail(404, "Build not found");
+  if (row.updated_at !== b.updatedAt) return fail(409, "This project changed after you checked the section. Nothing was imported; check it again.");
+  const m = getModule(b.section.moduleId);
+  if (!m) return fail(422, `There is no module called "${b.section.moduleId}".`);
+  if (!m.pages.includes("build")) return fail(422, `"${m.name}" can't be used on project pages.`);
+  const cur = buildOut(row);
+  let sections = [...cur.sections];
+  let sectionId: string;
+  if (b.mode === "replace") {
+    const i = sections.findIndex((s) => s.sectionId === b.targetSectionId);
+    if (i < 0) return fail(409, "The section to replace is no longer in this project. Check the section again.");
+    if (sections[i]!.moduleId !== m.id) return fail(422, `That section uses "${sections[i]!.moduleId}"; this archive holds "${m.id}". Insert it instead.`);
+    sectionId = sections[i]!.sectionId;
+    sections[i] = { ...sections[i]!, moduleVersion: m.version, content: withDefaults(m.defaults, b.section.content) };
+  } else {
+    const ids = new Set(sections.map((s) => s.sectionId));
+    sectionId = m.id;
+    for (let n = 2; ids.has(sectionId); n++) sectionId = `${m.id}-${n}`;
+    const add: Section = { sectionId, moduleId: m.id, moduleVersion: m.version, content: withDefaults(m.defaults, b.section.content) };
+    if (b.afterSectionId === "") sections = [add, ...sections];
+    else if (b.afterSectionId) {
+      const i = sections.findIndex((s) => s.sectionId === b.afterSectionId);
+      if (i < 0) return fail(409, "The section to insert after is no longer in this project. Check the section again.");
+      sections.splice(i + 1, 0, add);
+    } else sections.push(add);
+  }
+  const doc = await checkBuildDoc({ slug: cur.slug, meta: cur.meta, sections }, id);
+  if (isResp(doc)) return doc;
+  const refs = sectionMedia(doc.sections.filter((s) => s.sectionId === sectionId));
+  if (refs.length) {
+    const ids = [...new Set(refs.map((r) => r.mediaId))];
+    const found = await db().prepare("SELECT COUNT(*) AS n FROM media WHERE id IN (SELECT value FROM JSON_EACH(?))").bind(JSON.stringify(ids)).first<{ n: number }>();
+    if ((found?.n ?? 0) !== ids.length) return fail(422, "A file this section uses was not uploaded. Nothing was imported; try again.");
+  }
+  const lease = leaseToken(b.lease);
+  const t = await writeBuildDraft(id, row.updated_at, doc, (g, at) => [
+    snapshotStmt(db(), g, "build", id, { slug: cur.slug, meta: cur.meta, sections: cur.sections }, `before section ${b.mode}`, at),
+    ...(lease ? [commitLeaseStmt(db(), g, lease)] : []),
+  ]);
+  if (t === null) return fail(409, "This project changed after you checked the section. Nothing was imported; check it again.");
+  return json({ updatedAt: t, sectionId, mode: b.mode, problems: [...buildProblems(doc.meta), ...sectionProblems(doc.sections)] });
+}
+
+async function replaceMedia(ctx: Ctx, id: string) {
+  const b = await body(ctx, z.object({
+    withId: z.string().max(64),
+    uses: z.array(z.object({ owner_type: z.string().max(20), owner_id: z.string().max(64), field_path: z.string().max(200), updatedAt: z.number().optional() })).max(200).optional(),
+    usages: z.array(z.object({ owner_type: z.string().max(20), owner_id: z.string().max(64), field_path: z.string().max(200) })).max(200).optional(),
+  }));
+  if (isResp(b)) return b;
+  const uses = b.uses ?? b.usages ?? [];
+  if (!uses.length) return fail(400, "Choose at least one use to replace.");
+  const r = await replaceUses(db(), id, b.withId, uses);
+  if (r.error) return fail(422, r.error);
+  const ok = r.results.filter((x) => x.status === "ok").reduce((n, x) => n + (x.replaced ?? 0), 0);
+  return json({ replaced: ok, results: r.results, note: ok ? "Drafts updated. Live pages change only when you publish them." : "Nothing was replaced." });
+}
+
+const BOOT_PARTS: Record<string, () => Promise<unknown>> = {
+  pages: () => Promise.all(PAGE_IDS.map(getPage)),
+  builds: () => listBuilds(),
+  settings: () => getSettings(),
+  devlog: () => listDevlog(),
+  taxonomy: () => listTaxonomy(),
+  milestones: async () => (await db().prepare("SELECT * FROM milestones ORDER BY date ASC").all()).results,
+  templates: async () => (await db().prepare("SELECT id, version, name, sections_json, created_at, (SELECT COUNT(*) FROM builds b WHERE b.template_id = t.id AND b.template_ver = t.version AND b.deleted_at IS NULL) AS used FROM templates t ORDER BY id, version").all()).results,
+  media: () => listMedia(),
+  modules: async () => Object.keys(modules),
+  trash: () => trashList(),
+};
+
+/** Bootstrap: no `parts` = the legacy full payload; `?parts=a,b` = only those (each workspace asks for what it shows). */
+async function bootstrap(ctx: Ctx) {
+  await releaseNow(ctx);
+  const asked = ctx.url.searchParams.get("parts");
+  const names = asked ? [...new Set(asked.split(","))].filter((p) => Object.hasOwn(BOOT_PARTS, p)) : Object.keys(BOOT_PARTS);
+  const values = await Promise.all(names.map((n) => BOOT_PARTS[n]!()));
+  return json(Object.fromEntries(names.map((n, i) => [n, values[i]])));
+}
+
+/** Build list summaries: the list columns only (no sections). */
+async function buildSummaries() {
+  const all = await listBuilds();
+  return all.map(({ sections: _s, ...rest }) => rest);
+}
+
+/** Analytics destinations (Phase 3): honest report links per host. Native metrics need server-only read credentials. */
+function analyticsInfo(ctx: Ctx) {
+  const main = ctx.url.host;
+  const game = env.GAME_HOST || null;
+  return {
+    available: false,
+    native: { configured: false, reason: "No server-side read token is configured. The Web Analytics beacon token cannot read metrics." },
+    beacon: !!env.CF_ANALYTICS_TOKEN,
+    hosts: [main, ...(game ? [game] : [])],
+    reports: [
+      { id: "cf-web", kind: "traffic", title: "Cloudflare Web Analytics", what: "Page views, visits, top paths, referrers and countries from the privacy-first beacon (no cookies). Data appears within minutes; it counts real browsers that run JavaScript.", url: "https://dash.cloudflare.com/?to=/:account/web-analytics", hosts: [main, ...(game ? [game] : [])], needs: env.CF_ANALYTICS_TOKEN ? null : "Set CF_ANALYTICS_TOKEN (the site's beacon token) to start collecting." },
+      { id: "gsc-main", kind: "search", title: `Search Console: ${main}`, what: "Search clicks, impressions, average position and queries from Google Search. Data lags about 2 to 3 days.", url: `https://search.google.com/search-console/performance/search-analytics?resource_id=${encodeURIComponent("sc-domain:" + main.replace(/^www\./, ""))}`, hosts: [main], needs: "The domain must be verified in Search Console by its owner." },
+      ...(game ? [{ id: "gsc-game", kind: "search", title: `Search Console: ${game}`, what: "Search performance of the player catalog host (covered by the domain property when it is verified as a Domain property).", url: `https://search.google.com/search-console/performance/search-analytics?resource_id=${encodeURIComponent("sc-domain:" + main.replace(/^www\./, ""))}&page=${encodeURIComponent("*" + game + "*")}`, hosts: [game], needs: "Covered once the domain property is verified." }] : []),
+    ],
+    message: "Page views live in Cloudflare Web Analytics. Search clicks live in Search Console.",
+    dashboard: "https://dash.cloudflare.com/?to=/:account/web-analytics",
+  };
+}
+
 /* ---------- router ---------- */
 
 type Handler = (ctx: Ctx, m: RegExpMatchArray) => Promise<Response> | Response;
 const routes: [string, RegExp, Handler][] = [
-  ["GET", /^bootstrap$/, async (c) => (await releaseNow(c), json({
-    pages: await Promise.all(PAGE_IDS.map(getPage)),
-    builds: await listBuilds(),
-    settings: await getSettings(),
-    devlog: await listDevlog(),
-    taxonomy: await listTaxonomy(),
-    milestones: (await db().prepare("SELECT * FROM milestones ORDER BY date ASC").all()).results,
-    templates: (await db().prepare("SELECT id, version, name, sections_json, created_at, (SELECT COUNT(*) FROM builds b WHERE b.template_id = t.id AND b.template_ver = t.version AND b.deleted_at IS NULL) AS used FROM templates t ORDER BY id, version").all()).results,
-    media: await listMedia(),
-    modules: Object.keys(modules),
-    trash: await trashList(),
-  }))],
+  ["GET", /^bootstrap$/, (c) => bootstrap(c)],
+  ["GET", /^seo$/, async (c) => json(await seoReport(db(), { origin: c.url.origin, gameHost: env.GAME_HOST || undefined }))],
+  ["GET", /^dashboard$/, async (c) => { await releaseNow(c); return json(await dashboardSummary(db())); }],
+  ["GET", /^builds\/([\w-]+)\/review$/, (c, m) => reviewBuild(c, m[1]!)],
+  ["GET", /^pages\/([a-z-]+)\/review$/, (c, m) => PAGE_IDS.includes(m[1]!) ? reviewPage(c, m[1]!) : fail(404, "Unknown page")],
+  ["GET", /^devlog\/([\w-]+)\/review$/, (c, m) => reviewDevlog(c, m[1]!)],
+  ["POST", /^builds\/([\w-]+)\/duplicate$/, (c, m) => duplicateBuild(c, m[1]!)],
+  ["POST", /^devlog\/([\w-]+)\/duplicate$/, (c, m) => duplicateDevlog(c, m[1]!)],
+  ["POST", /^builds\/([\w-]+)\/sections\/import$/, (c, m) => importSection(c, m[1]!)],
+  ["GET", /^media\/leases\/([\w-]+)$/, async (_c, m) => json(await leaseState(db(), m[1]!))],
+  ["DELETE", /^media\/leases\/([\w-]+)$/, async (_c, m) => { const n = await releaseLeases(env, { token: m[1]! }); return json({ deleted: n, ...(await leaseState(db(), m[1]!)) }); }],
+  ["GET", /^media\/([\w-]+)\/uses$/, async (_c, m) => { const r = await mediaUses(db(), m[1]!); return r ? json(r) : fail(404, "Not found"); }],
+  ["GET", /^devlog\/([\w-]+)$/, async (_c, m) => { const e = (await listDevlog()).find((x) => x.id === m[1]); return e ? json(e) : fail(404, "Entry not found"); }],
   ["GET", /^trash$/, async () => json(await trashList())],
   ["POST", /^schedules\/release$/, async (c) => json(await releaseNow(c))],
   ["GET", /^schedules$/, async (c) => json(await listSchedules(db(), c.url.searchParams.get("owner_type") ?? "", c.url.searchParams.get("owner_id") ?? ""))],
@@ -1098,7 +1273,7 @@ const routes: [string, RegExp, Handler][] = [
   ["PATCH", /^pages\/([a-z-]+)$/, (c, m) => PAGE_IDS.includes(m[1]!) ? savePage(c, m[1]!) : fail(404, "Unknown page")],
   ["POST", /^pages\/([a-z-]+)\/upgrade-layout$/, (c, m) => PAGE_IDS.includes(m[1]!) ? upgradePageLayout(c, m[1]!) : fail(404, "Unknown page")],
   ["POST", /^pages\/([a-z-]+)\/publish$/, (c, m) => PAGE_IDS.includes(m[1]!) ? publishPage(c, m[1]!) : fail(404, "Unknown page")],
-  ["GET", /^builds$/, async () => json(await listBuilds())],
+  ["GET", /^builds$/, async (c) => json(c.url.searchParams.get("view") === "summary" ? await buildSummaries() : await listBuilds())],
   ["POST", /^builds$/, (c) => createBuild(c)],
   ["POST", /^builds\/import$/, (c) => importBuild(c)],
   ["GET", /^builds\/([\w-]+)$/, async (_c, m) => { const r = await getBuildRow(m[1]!); return r ? json({ ...buildOut(r), schedule: (await pendingFor("build")).get(r.id) ?? null }) : fail(404, "Build not found"); }],
@@ -1119,7 +1294,13 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", /^taxonomy$/, (c) => saveTaxonomy(c)],
   ["PATCH", /^taxonomy\/([\w-]+)$/, (c, m) => saveTaxonomy(c, m[1]!)],
   ["DELETE", /^taxonomy\/([\w-]+)$/, (c, m) => deleteTaxonomy(c, m[1]!)],
-  ["GET", /^devlog$/, async () => json(await listDevlog())],
+  ["GET", /^devlog$/, async (c) => {
+    const all = await listDevlog();
+    if (c.url.searchParams.get("view") !== "summary") return json(all);
+    const limit = Math.min(500, Math.max(1, Number(c.url.searchParams.get("limit")) || 500));
+    // List rows only: no body, blocks or gallery (the editor loads one post with GET devlog/<id>).
+    return json(all.slice(0, limit).map(({ body: _b, blocks: _k, images: _i, ...rest }) => rest));
+  }],
   ["POST", /^devlog$/, (c) => createDevlog(c)],
   ["PATCH", /^devlog\/([\w-]+)$/, (c, m) => saveDevlog(c, m[1]!)],
   ["DELETE", /^devlog\/([\w-]+)$/, (c, m) => trashDevlog(c, m[1]!)],
@@ -1142,10 +1323,10 @@ const routes: [string, RegExp, Handler][] = [
     return json({ ok: true });
   }],
   ["DELETE", /^milestones\/([\w-]+)$/, async (c, m) => { await db().prepare("DELETE FROM milestones WHERE id = ?").bind(m[1]!).run(); purge(c); return json({ ok: true }); }],
-  ["GET", /^media$/, async () => json(await listMedia())],
+  ["GET", /^media$/, async (c) => json(c.url.searchParams.has("page") ? await mediaPage(db(), parseMediaQuery(c.url.searchParams)) : await listMedia())],
   ["POST", /^media$/, (c) => uploadMedia(c)],
   ["GET", /^media\/([\w-]+)\/usage$/, async (_c, m) => json(await usage(m[1]!))],
-  ["POST", /^media\/([\w-]+)\/replace$/, (c, m) => replaceEverywhere(c, m[1]!)],
+  ["POST", /^media\/([\w-]+)\/replace$/, (c, m) => replaceMedia(c, m[1]!)],
   ["DELETE", /^media\/([\w-]+)$/, (_c, m) => deleteMedia(m[1]!)],
   ["GET", /^versions$/, async (c) => {
     const type = c.url.searchParams.get("owner_type") ?? "";
@@ -1160,11 +1341,7 @@ const routes: [string, RegExp, Handler][] = [
     return json({ errors: r.results, checks: { d1Tables: tables?.n ?? 0, r2: !!env.MEDIA, accessConfigured: !!(env.CF_ACCESS_AUD && env.CF_ACCESS_TEAM_DOMAIN), analytics: !!env.CF_ANALYTICS_TOKEN, cache: env.CACHE_PAGES === "1" } });
   }],
   ["DELETE", /^health$/, async () => { await db().prepare("DELETE FROM health").run(); return json({ ok: true }); }],
-  ["GET", /^analytics$/, () => json({
-    available: false,
-    message: "Page views live in Cloudflare Web Analytics. Open the dashboard: Analytics & Logs > Web Analytics > josefyang.com.",
-    dashboard: "https://dash.cloudflare.com/?to=/:account/web-analytics",
-  })],
+  ["GET", /^analytics$/, (c) => json(analyticsInfo(c))],
 ];
 
 const handle: APIRoute = async (ctx) => {

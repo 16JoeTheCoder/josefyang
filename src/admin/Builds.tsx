@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import type { FunctionComponent } from "preact";
 import { buildFields, type BuildMeta } from "../core/build-fields";
 import { f, walk, type Fields, type TextValue } from "../core/fields";
 import type { Section } from "../core/module";
@@ -7,101 +8,49 @@ import { useAutosave, type Problem } from "./autosave";
 import { useDragList } from "./drag";
 import { getModule } from "../core/registry";
 import { FieldInspector, SectionLayers, changedTexts, findField, type FocusReq } from "./PageEditor";
-import { ExportButton, ImportProject, PackHelp } from "./ProjectPack";
+import { ExportButton } from "./ProjectPack";
 import { Preview, StatusBar, Versions, setAtPath, type LiveSend, type PickMsg } from "./parts";
-import { ScheduleControl, TrashPanel } from "./publishing";
-import { ago, useAdmin } from "./state";
+import { ScheduleControl } from "./publishing";
+import { ReleaseReview, confirmRelease, type ReviewData } from "./ReleaseReview";
+import { replaceQuery } from "./router";
+import { useAdmin } from "./state";
+import "./projects.css";
 
 export interface BuildRec { id: string; slug: string; meta: BuildMeta; sections: Section[]; templateId: string; templateVer: number; updatedAt: number; publishedAt: number | null; dirty: boolean }
 export interface TemplateRow { id: string; version: number; name: string; sections_json: string; created_at: number; used: number }
 
 const FAILURE_KEYS = ["whatBroke", "whatLearned", "failedOn", "lessonUrl", "tileImage", "failureEvidence", "failureChange"];
 const FLOOR_KEYS = ["homeOrder", "floorImage", "floorNudgeX", "floorNudgeY"];
-const STATUS = { in_progress: "In progress", bench: "On the bench", finished: "Finished", failed: "Failed" } as Record<string, string>;
 
 function pick(keys: (k: string) => boolean): Fields {
   return Object.fromEntries(Object.entries(buildFields).filter(([k]) => keys(k))) as Fields;
 }
 
-export function BuildsList({ builds, templates, onOpen, onChanged }: { builds: BuildRec[]; templates: TemplateRow[]; onOpen: (id: string) => void; onChanged: () => Promise<void> }) {
-  const [title, setTitle] = useState("");
-  const [tpl, setTpl] = useState(templates.find((item) => item.id === "build-default")?.id ?? templates[0]?.id ?? "build-default");
-  const [err, setErr] = useState("");
-  const [query, setQuery] = useState("");
-  const [state, setState] = useState("");
-  const [kind, setKind] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [formOpen, setFormOpen] = useState(false);
-  const choices = [...new Map(templates.map(({ id, name }) => [id, name])).entries()];
-  const publication = (b: BuildRec) => b.publishedAt === null ? "draft" : b.dirty ? "changes" : "live";
-  const filtered = builds.filter((b) => (
-    (!state || publication(b) === state) &&
-    (!kind || b.meta.kind === kind) &&
-    `${b.meta.title.value} ${b.slug}`.toLowerCase().includes(query.trim().toLowerCase())
-  ));
-  const create = async (e: Event) => {
-    e.preventDefault();
-    if (creating || !title.trim()) return;
-    setErr("");
-    setCreating(true);
-    try {
-      const r = await api<{ id: string }>("POST", "builds", { title: title.trim(), templateId: tpl });
-      setTitle("");
-      await onChanged();
-      onOpen(r.id);
-    } catch (x) { setErr(isApiError(x) ? x.error : "Could not create the project."); }
-    finally { setCreating(false); }
-  };
-  return (
-    <div class="page-pad project-library">
-      <header class="project-library-heading">
-        <div><h1>Projects</h1><p class="muted">Manage project pages, featured images and drafts.</p></div>
-        <button type="button" class="primary" aria-expanded={formOpen} onClick={() => setFormOpen(!formOpen)}>{formOpen ? "Cancel" : "New project"}</button>
-      </header>
-      {formOpen && <form class="create" onSubmit={create}>
-        <label for="nb">New build name</label>
-        <input id="nb" value={title} maxLength={40} required onInput={(e) => setTitle(e.currentTarget.value)} />
-        <label for="nt">Template</label>
-        <select id="nt" value={tpl} onChange={(e) => setTpl(e.currentTarget.value)}>{choices.map(([id, name]) => <option key={id} value={id}>{name || id}</option>)}</select>
-        <button type="submit" class="primary" disabled={creating || !title.trim()}>{creating ? "Creating…" : "Create project"}</button>
-        {err && <p class="warn" role="alert">{err}</p>}
-      </form>}
-      <details class="project-import"><summary>Import a project pack</summary><ImportProject builds={builds} onOpen={onOpen} onChanged={onChanged} /><PackHelp /></details>
-      <div class="project-library-filters" role="group" aria-label="Filter projects">
-        <label>Search projects<input type="search" value={query} onInput={(e) => setQuery(e.currentTarget.value)} /></label>
-        <label>Publication<select value={state} onChange={(e) => setState(e.currentTarget.value)}><option value="">Any state</option><option value="draft">Draft</option><option value="changes">Unpublished changes</option><option value="live">Live</option></select></label>
-        <label>Project type<select value={kind} onChange={(e) => setKind(e.currentTarget.value)}><option value="">Any type</option><option value="hardware">Hardware</option><option value="software">Software</option></select></label>
-      </div>
-      {filtered.length === 0 && <div class="empty"><p><strong>{builds.length ? "No matching projects." : "No projects yet."}</strong></p><p class="muted">{builds.length ? "Change the search or filters to see more projects." : "Create a project or import a project pack."}</p></div>}
-      {filtered.length > 0 && <div class="project-library-table"><table class="table">
-        <thead><tr><th>Project</th><th>Build status</th><th>Type</th><th>Home</th><th>Publication</th><th>Edited</th></tr></thead>
-        <tbody>
-          {filtered.map((b) => (
-            <tr key={b.id}>
-              <td><button type="button" class="linkish" onClick={() => onOpen(b.id)}>{b.meta.title.value}</button><div class="muted small">/builds/{b.slug}</div></td>
-              <td>{STATUS[b.meta.status]}</td>
-              <td>{b.meta.kind}</td>
-              <td>{b.meta.featured ? `Stop ${b.meta.homeOrder}` : ""}</td>
-              <td>{publication(b) === "draft" ? "Draft" : b.dirty ? "Unpublished changes" : "Live"}</td>
-              <td class="muted">{ago(b.updatedAt)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table></div>}
-      <TrashPanel kind="builds" onRestored={onChanged} />
-    </div>
-  );
+/** The section-import UI is owned by another module; loaded only when asked for and only if this build has it. */
+type ImporterProps = { buildId: string; sections: Section[]; selectedSectionId: string | null; getRev: () => number; flush: () => Promise<void>; onImported: (r: { updatedAt: number; sectionId: string }) => void };
+const importers = import.meta.glob<{ SectionImport: FunctionComponent<ImporterProps>; exportSection: (section: Section, slug?: string) => Promise<void> }>("./SectionPack.tsx");
+
+function useNarrow(max = 900) {
+  const query = `(max-width: ${max}px)`;
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener("change", on);
+    on();
+    return () => m.removeEventListener("change", on);
+  }, [query]);
+  return narrow;
 }
 
-
-export function BuildEditor({ build, onBack, onChanged, focusSection }: { build: BuildRec; onBack: () => void; onChanged: () => Promise<void>; focusSection?: string | null }) {
+export function BuildEditor({ build, onBack, onChanged, focusSection, focusField }: { build: BuildRec; onBack: () => void; onChanged: () => Promise<void>; focusSection?: string | null; focusField?: string | null }) {
   const { toast } = useAdmin();
   const [reloadKey, setReloadKey] = useState(0);
   const [previewSlug, setPreviewSlug] = useState(build.slug);
   const [published, setPublished] = useState(build.publishedAt !== null);
   const [dirty, setDirty] = useState(build.dirty);
   const [busy, setBusy] = useState(false);
-  const [stale, setStale] = useState("");
+  const [review, setReview] = useState<null | "publish" | "schedule">(null);
   const [scheduleKey, setScheduleKey] = useState(0);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [pane, setPane] = useState<"properties" | "sections" | "history" | "actions">("properties");
@@ -109,7 +58,14 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
   const [focus, setFocus] = useState<FocusReq | null>(null);
   const [request, setRequest] = useState(0);
   const [upgrade, setUpgrade] = useState<{ from: number; to: number; added: string[]; removed: string[]; migrated: string[] } | null>(null);
+  const [Importer, setImporter] = useState<FunctionComponent<ImporterProps> | null>(null);
+  const [importNote, setImportNote] = useState("");
+  const [drawer, setDrawer] = useState(false);
+  const narrow = useNarrow();
   const live = useRef<LiveSend | null>(null);
+  const drawerOpener = useRef<HTMLElement | null>(null);
+  const drawerButton = useRef<HTMLButtonElement>(null);
+  const aside = useRef<HTMLElement>(null);
   const path = `builds/${build.id}`;
   const toDoc = ({ slug, meta, sections }: BuildRec) => ({ slug, meta, sections });
   const a = useAutosave(toDoc(build), build.updatedAt, async (doc, updatedAt, keepalive) => {
@@ -129,20 +85,49 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
     ...pick((key) => (!FAILURE_KEYS.includes(key) || doc.meta.status === "failed") && (!FLOOR_KEYS.includes(key) || doc.meta.featured)),
   };
 
-  function choose(sectionId: string, field: string | null, jump = false) {
+  function openDrawer() {
+    if (!drawer) drawerOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : drawerButton.current;
+    setDrawer(true);
+  }
+  function closeDrawer() {
+    setDrawer(false);
+    const back = drawerOpener.current?.isConnected ? drawerOpener.current : drawerButton.current;
+    requestAnimationFrame(() => back?.focus());
+  }
+  // Move focus into the drawer when it opens (the field inspector may already have taken it).
+  useEffect(() => {
+    if (!narrow || !drawer) return;
+    const id = requestAnimationFrame(() => { if (!aside.current?.contains(document.activeElement)) aside.current?.focus(); });
+    return () => cancelAnimationFrame(id);
+  }, [drawer, narrow, pane, focus?.n]);
+  useEffect(() => {
+    if (!narrow || !drawer) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) { e.preventDefault(); closeDrawer(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [narrow, drawer]);
+
+  function choose(sectionId: string, field: string | null, jump = false, keepPane = false) {
     setFocus({ sectionId, path: field, n: performance.now() });
-    setEditing(true);
-    setPane("properties");
+    if (!keepPane) { setPane("properties"); setEditing(true); if (narrow) openDrawer(); }
     if (jump) setRequest((value) => value + 1);
+    replaceQuery(`build/${build.id}`, { s: sectionId, f: field });
   }
 
-  useEffect(() => { if (focusSection) choose(focusSection, null, true); }, [focusSection]);
+  useEffect(() => { if (focusSection) choose(focusSection, focusField ?? null, true); }, [focusSection]);
 
   const onPick = useCallback((msg: PickMsg) => {
     if (msg.section === "build-meta") { choose("build-meta", msg.path ?? null); return; }
     const match = findField(current.current.sections, msg);
     if (match) choose(match.sectionId, match.path);
-  }, []);
+  }, [narrow, drawer]);
+
+  /** A validation problem selects its field: `<sectionId>.<field path>`, otherwise a project detail. */
+  function selectProblem(p: Problem) {
+    const section = current.current.sections.find((s) => p.path === s.sectionId || p.path.startsWith(s.sectionId + "."));
+    if (section) { choose(section.sectionId, p.path === section.sectionId ? null : p.path.slice(section.sectionId.length + 1), true); return; }
+    choose("build-meta", p.path.replace(/^meta\./, "") || null, true);
+  }
 
   function edit(next: typeof doc) {
     for (const item of changedTexts(current.current.sections, next.sections)) live.current?.(item.section, item.old, item.next, item.path);
@@ -166,7 +151,7 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
     edit({ ...current.current, meta });
   }
 
-  async function run(action: () => Promise<void>, message?: string, label = "") {
+  async function run(action: () => Promise<void>, message?: string) {
     setBusy(true);
     try {
       await a.flush();
@@ -176,7 +161,7 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
       if (message) toast(message);
       return true;
     } catch (error) {
-      if (isApiError(error)) { setProblems(error.problems ?? []); if (error.status === 409 && /publish/i.test(label)) setStale(error.error); }
+      if (isApiError(error)) setProblems(error.problems ?? []);
       toast(isApiError(error) ? error.error : "Could not finish this action.");
       return false;
     } finally {
@@ -193,40 +178,78 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
     setReloadKey((key) => key + 1);
   }
 
-  const showInspector = (next: typeof pane) => setPane(pane === next ? "properties" : next);
+  async function released(mode: "publish" | "schedule", r: ReviewData) {
+    setScheduleKey((n) => n + 1);
+    if (mode === "publish") { setPublished(true); setDirty(a.isDirty()); setProblems([]); toast("Project is live."); }
+    else toast(`Scheduled "${r.title}". It goes live at the time you chose.`);
+    await onChanged();
+  }
+
+  async function loadImporter() {
+    setImportNote("");
+    const load = importers["./SectionPack.tsx"];
+    const mod = load ? await load().catch(() => null) : null;
+    if (mod?.SectionImport) setImporter(() => mod.SectionImport);
+    else setImportNote("Section import is not available in this build");
+  }
+
+  const showInspector = (next: typeof pane) => { setPane(pane === next ? "properties" : next); if (narrow) openDrawer(); };
   const close = () => setPane("properties");
   const changeSections = (sections: Section[]) => edit({ ...current.current, sections });
+  const label = pane === "properties" ? "Selected properties" : `Project ${pane}`;
+  const shown = !narrow || drawer;
+  const sectionSelected = focus && focus.sectionId !== "build-meta" ? focus.sectionId : null;
 
-  return <section class="visual-workspace" aria-label="Project editor">
+  return <section class="visual-workspace project-editor" aria-label="Project editor">
     <header class="visual-workspace-toolbar">
       <div class="project-editor-identity"><button type="button" class="linkish" onClick={onBack}>All projects</button><h1>{doc.meta.title.value || "Untitled project"}</h1></div>
       <div class="visual-workspace-actions">
+        <div class="seg" role="group" aria-label="Canvas mode">
+          <button type="button" class={editing ? "on" : ""} aria-pressed={editing} onClick={() => setEditing(true)}>Select</button>
+          <button type="button" class={!editing ? "on" : ""} aria-pressed={!editing} onClick={() => setEditing(false)}>Preview</button>
+        </div>
         <button type="button" aria-pressed={pane === "properties" && focus?.sectionId === "build-meta"} onClick={() => choose("build-meta", null)}>Details</button>
         <button type="button" aria-pressed={pane === "sections"} onClick={() => showInspector("sections")}>Sections</button>
         <button type="button" aria-pressed={pane === "history"} onClick={() => showInspector("history")}>History</button>
-        <button type="button" aria-pressed={!editing} onClick={() => setEditing(!editing)}>{editing ? "Preview interactions" : "Back to editing"}</button>
         <button type="button" aria-pressed={pane === "actions"} onClick={() => showInspector("actions")}>Actions</button>
+        {narrow && <button type="button" ref={drawerButton} class="project-drawer-open" aria-expanded={drawer} aria-controls="project-inspector" onClick={() => (drawer ? closeDrawer() : openDrawer())}>Properties panel</button>}
       </div>
-      <StatusBar status={a.status} savedAt={a.savedAt} error={a.error} problems={a.problems.length ? a.problems : problems}
-        onPublish={() => void run(async () => { setStale(""); await api("POST", path + "/publish", { updatedAt: a.rev() }); setPublished(true); setDirty(a.isDirty()); setScheduleKey((n) => n + 1); await onChanged(); }, "Project is live.", "publish")}
-        publishing={busy} dirty={dirty || !published} stale={stale}
-        extra={<button type="button" onClick={() => void a.flush().catch(() => {})} disabled={a.status === "saving" || !a.isDirty()}>Save draft</button>} />
+      <StatusBar status={a.status} savedAt={a.savedAt} error={a.error} problems={a.problems.length ? a.problems : problems} onProblem={selectProblem}
+        onPublish={() => setReview("publish")}
+        publishing={busy || review !== null} dirty={dirty || !published}
+        extra={<>
+          <button type="button" onClick={() => void a.flush().catch(() => {})} disabled={a.status === "saving" || !a.isDirty()}>Save draft</button>
+          <button type="button" disabled={busy || review !== null} onClick={() => setReview("schedule")}>Schedule</button>
+        </>} />
     </header>
     <div class="visual-workspace-body">
       <Preview route={`/builds/${previewSlug}`} reloadKey={reloadKey} editMode={editing} onPick={onPick} liveRef={live}
         selection={focus ? { section: focus.sectionId, path: focus.path } : null} selectionRequest={request} />
-      <aside class="visual-inspector" aria-label={pane === "properties" ? "Selected properties" : `Project ${pane}`}>
+      {narrow && drawer && <div class="project-scrim" onClick={closeDrawer} aria-hidden="true" />}
+      <aside id="project-inspector" ref={aside} tabIndex={-1} class={`visual-inspector ${narrow ? "is-drawer" : ""}`} hidden={!shown} aria-label={label}>
+        {narrow && <div class="project-drawer-bar"><span>{label}</span><button type="button" onClick={closeDrawer}>Close panel</button></div>}
         {pane === "sections" ? <>
-          <div class="visual-inspector-heading"><h2>Sections</h2><button type="button" class="mini" onClick={close}>Close</button></div>
-          <SectionLayers sections={doc.sections} onChange={changeSections} onSelect={(id) => choose(id, null, true)} />
+          <div class="visual-inspector-heading"><h2>Sections</h2><button type="button" class="mini" onClick={close}>Properties</button></div>
+          <SectionLayers sections={doc.sections} selectedId={sectionSelected} onChange={changeSections} onSelect={(id) => choose(id, null, true, true)} />
         </> : pane === "history" ? <>
           <div class="visual-inspector-heading"><h2>History</h2><button type="button" class="mini" onClick={close}>Close</button></div>
           <div class="visual-inspector-content"><Versions ownerType="build" ownerId={build.id} beforeRestore={a.flush} onRestored={refresh} refreshKey={reloadKey} expanded /></div>
         </> : pane === "actions" ? <>
           <div class="visual-inspector-heading"><h2>Actions</h2><button type="button" class="mini" onClick={close}>Close</button></div>
           <div class="visual-inspector-content project-more">
-            <ScheduleControl ownerType="build" ownerId={build.id} getRev={a.rev} flush={a.flush} disabled={busy} refreshKey={scheduleKey} />
+            <ScheduleControl ownerType="build" ownerId={build.id} getRev={a.rev} flush={a.flush} disabled={busy} refreshKey={scheduleKey} createForm={false} onChanged={() => void onChanged()} />
             <ExportButton getDoc={async () => { await a.flush(); return current.current; }} />
+            {Importer
+              ? <Importer buildId={build.id} sections={doc.sections} selectedSectionId={sectionSelected} getRev={a.rev} flush={a.flush}
+                onImported={(r) => void refresh().then(() => { choose(r.sectionId, null, true); toast("Section imported."); })} />
+              : <button type="button" disabled={busy} onClick={() => void loadImporter()}>Import a section (.zip)</button>}
+            {importNote && <p class="muted small" role="status">{importNote}</p>}
+            <button type="button" disabled={busy || !doc.sections.some((s) => s.sectionId === sectionSelected)} onClick={() => void (async () => {
+              const sec = current.current.sections.find((s) => s.sectionId === sectionSelected);
+              const mod = await importers["./SectionPack.tsx"]?.().catch(() => null);
+              if (!sec || !mod) { toast("Select a section first."); return; }
+              try { await a.flush(); await mod.exportSection(sec, current.current.slug); } catch { toast("Could not export the section."); }
+            })()}>Export selected section (.zip)</button>
             <button type="button" disabled={busy} onClick={() => void run(async () => setUpgrade(await api("POST", path + "/upgrade", { apply: false })))}>Check template update</button>
             {upgrade && <div class="notice">
               <p>{upgrade.from === upgrade.to ? "Project uses the latest template." : `Template update v${upgrade.from} to v${upgrade.to}`}</p>
@@ -247,13 +270,14 @@ export function BuildEditor({ build, onBack, onChanged, focusSection }: { build:
         ) : <>
           <div class="visual-inspector-heading"><h2>Properties</h2></div>
           <div class="visual-inspector-content visual-inspector-empty">
-            <p>{editing ? "Select an element in the preview to edit it here." : "Return to editing to select elements in the preview."}</p>
+            <p>{editing ? "Select an element in the preview to edit it here." : "Switch to Select mode to pick elements in the preview."}</p>
             <button type="button" onClick={() => choose("build-meta", "selectorImage")}>Add a project image</button>
             <button type="button" onClick={() => choose("build-meta", null)}>Open project details</button>
           </div>
         </>}
       </aside>
     </div>
+    {review && <ReleaseReview owner="build" id={build.id} mode={review} flush={a.flush} onConfirm={confirmRelease("build", build.id)} onDone={released} onClose={() => setReview(null)} />}
   </section>;
 }
 

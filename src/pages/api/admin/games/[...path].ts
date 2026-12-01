@@ -191,6 +191,41 @@ async function schedule(ctx: Ctx, id: string) {
   return capture(db(), "game", id, row.updated_at, row.live_gen ?? 0, ready.bytes, mediaRefs(gameFields, ready.doc.game, "game"), b);
 }
 
+/** Release Review for a game: the reviewed revision, blockers, the catalog/journey destinations and the live state. */
+async function review(ctx: Ctx, id: string) {
+  const row = await getRow(id);
+  if (!row) return fail(404, "Game not found");
+  const ready = await publishBytes(row);
+  let blocking: Problem[] = [];
+  if (ready instanceof Response) {
+    const j = await ready.clone().json().catch(() => ({})) as { error?: string; problems?: Problem[] };
+    blocking = j.problems?.length ? j.problems : [{ path: "", label: "Game", message: j.error ?? "Can't be released" }];
+  }
+  const d = gameDocFromJson(row.draft_json, row.slug);
+  const origin = ctx.url.origin;
+  const detail = hubUrl(env.GAME_HOST || undefined, origin, d.slug);
+  const host = (u: string) => { try { return new URL(u, origin).host; } catch { return ""; } };
+  const p = (await pending()).get(id) ?? null;
+  const liveUrl = row.published_json ? hubUrl(env.GAME_HOST || undefined, origin, row.slug) : null;
+  return json({
+    owner: "game", id, title: d.game.name.value || d.slug, revision: row.updated_at, blocking,
+    live: { isLive: !!row.published_json, publishedAt: row.published_at, url: liveUrl },
+    destinations: [
+      { label: "Game detail (player catalog)", url: detail, host: host(detail) },
+      { label: "Player catalog list", url: hubUrl(env.GAME_HOST || undefined, origin), host: host(hubUrl(env.GAME_HOST || undefined, origin)) },
+      { label: "Catalog provider (josefyang-catalog/1)", url: `${origin}/api/public/v1/catalog/${d.slug}`, host: host(origin) },
+    ],
+    preview: `/preview/hub/${d.slug}`,
+    slugChange: row.published_json && row.slug !== d.slug ? { from: row.slug, to: d.slug } : null,
+    schedule: p, tz: "Asia/Jakarta",
+    notes: [
+      "The main Games journey (/games) is a Pages layout; it changes only when you publish that page.",
+      "Catalog order is staged: Publish order makes the new order live.",
+      ...(row.published_json && row.slug !== d.slug ? [`The old address /${row.slug} will redirect to the new one.`] : []),
+    ],
+  });
+}
+
 /* ---------- staged catalog order (games.sort = live order, draft_sort = editor order) ---------- */
 
 async function getOrder() {
@@ -293,6 +328,7 @@ const routes: [string, RegExp, Handler][] = [
   ["GET", /^([\w-]+)$/, async (_c, m) => { const r = await getRow(m[1]!); return r ? json(out(r, (await pending()).get(r.id) ?? null)) : fail(404, "Game not found"); }],
   ["PATCH", /^([\w-]+)$/, (c, m) => save(c, m[1]!)],
   ["DELETE", /^([\w-]+)$/, (c, m) => remove(c, m[1]!)],
+  ["GET", /^([\w-]+)\/review$/, (c, m) => review(c, m[1]!)],
   ["POST", /^([\w-]+)\/publish$/, (c, m) => publish(c, m[1]!)],
   ["POST", /^([\w-]+)\/unpublish$/, (c, m) => unpublish(c, m[1]!)],
   ["POST", /^([\w-]+)\/schedule$/, (c, m) => schedule(c, m[1]!)],

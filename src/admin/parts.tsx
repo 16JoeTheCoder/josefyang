@@ -155,7 +155,7 @@ export function Preview({ route, reloadKey, onPick, liveRef, selection, selectio
         <a href={"/preview" + route} target="_blank" rel="noopener">Open preview</a>
       </div>}
       <div class={"preview-frame " + width} aria-busy={loading} ref={box} style={width === "desktop" ? "--s:" + desktop.scale : undefined}>
-        <iframe ref={frame} title="Live draft preview" onLoad={onLoad} style={width === "desktop" ? { width: desktop.width } : undefined} />
+        <iframe ref={frame} title="Live draft preview" onLoad={onLoad} style={width === "desktop" ? { width: desktop.width + "px" } : undefined} />
       </div>
     </div>
   );
@@ -163,10 +163,12 @@ export function Preview({ route, reloadKey, onPick, liveRef, selection, selectio
 
 /* ---------- status + publish bar ---------- */
 
-export function StatusBar({ status, savedAt, error, problems, onPublish, publishing, dirty, extra, stale }: {
+export function StatusBar({ status, savedAt, error, problems, onPublish, publishing, dirty, extra, stale, onProblem }: {
   status: SaveStatus; savedAt: number; error: string; problems: Problem[]; onPublish: () => void; publishing: boolean; dirty: boolean; extra?: preact.ComponentChildren;
   /** Set when a publish was refused because the draft moved on. The editor keeps its content; Reload fetches the saved draft. */
   stale?: string;
+  /** When set, each problem is a button that selects its field. */
+  onProblem?: (p: Problem) => void;
 }) {
   const quiet = status === "idle" || (status === "saved" && !dirty);
   const [, tick] = useState(0);
@@ -181,7 +183,7 @@ export function StatusBar({ status, savedAt, error, problems, onPublish, publish
         {publishing ? "Publishing…" : "Publish"}
       </button>
       {problems.length > 0 && (
-        <ul class="problems">{problems.map((p) => <li><strong>{p.label}</strong>: {p.message}</li>)}</ul>
+        <ul class="problems" aria-label="Problems to fix">{problems.map((p) => <li>{onProblem ? <button type="button" class="linkish" onClick={() => onProblem(p)}><strong>{p.label}</strong>: {p.message}</button> : <><strong>{p.label}</strong>: {p.message}</>}</li>)}</ul>
       )}
     </div>
   );

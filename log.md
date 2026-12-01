@@ -52,3 +52,18 @@ Newest at the bottom. Read this first every session.
 - Sonnet verifiers: A (publishing + media over HTTP), B (catalog/consumer + Phase 1 route/freshness replay).
 - Sonnet verifiers hit the 5-hour usage limit mid-run and were resumed after reset. B: route fixture identical to Phase 1, freshness unchanged, catalog/consumer suite 109/109 after fixing 4 test-side assertions. A: 243/247 + cache 12/12; the 4 fails were one bug (/preview/media 404 after the preview rewrite: empty rest param), fixed in src/pages/media/[...key].ts and rechecked. Backup → fresh restore: equal counts, 0 FK violations.
 - Noted (not fixed): a draft can reuse a trashed item's address until publish refuses it; wrangler 4.163 serves cron tests at /cdn-cgi/handler/scheduled, not /__scheduled.
+
+## 2026-12-01 (Phase 3: Studio admin)
+
+- Intake: branch claude/inspiring-feynman-171iqe at da7d2f1; `b02c413` is an ancestor. npm ci, check 189/0, 232/232 tests, build OK. Local `wrangler dev` works here (real sockets; D1/R2 simulated by miniflare).
+- Baseline cold admin: 27 requests, 197,188 B JS (Brotli, local), bootstrap 6,990 B (tests/perf/admin.mjs).
+- Plan written (plan.md "Phase 3"). Lead builds migration 0010, API contracts and the shell first; Sonnet workers then take one workspace each.
+- Foundation committed (3f772a9): migration 0010, dashboard/review/media-library/lease/section-import/duplicate/SEO APIs, shell + Dashboard + Release Review. 240 unit tests.
+- Regression on the foundation build: route fixture matches Phase 1 table; phase2-publishing 247/247; cache subset 12/12. New tests/e2e/phase3-studio.mjs 38/38 (two-tab stale review, schedule kept after autosave, staged privacy, leases, section import, duplicates, guarded replace, sitemap/robots/seo).
+- Six Sonnet workers in worktrees: Projects, Blog, Games, Media, Archives, SEO/Analytics UI. Note: concurrent wrangler dev needs distinct --inspector-port.
+- Workers merged: SEO/Analytics (found D45 settings-publish bug, fixed), Media Library (picker now self-pages; shell PickerHost simplified), Games, Projects (drawer, Select/Preview, sections ops, review, URL filters), Blog (lazy Tiptap editor, slash/+ inserter, URL filters, Trash view), Archives (shared src/core/archive.ts, worker, section format, leases, CLI pack:check, docs + example). Mounted section export in the project editor.
+- After integration: check 0 errors (234 files), 278/278 tests, build OK. Cold Dashboard JS 15,235 B Brotli vs 197,188 baseline (−92%), 2 API calls (dashboard 352 B, checklist), no Tiptap/fflate/media.
+- Two Sonnet reviewers running: browser QA (all workspaces, 3 widths) and code/security/regression.
+- 2026-12-01 04:10 UTC: usage limit pause, container restarted; resumed. Browser QA (Sonnet) passed lifecycle for Project, Post and Game through the UI (incl. two-tab stale review in all three). Fixed its findings: SEO filters not re-reading the URL (shell now updates the route on replaceQuery; lists keyed by path so typing keeps focus), sideways page scroll at 390/820 (visually hidden table text escaping scroll containers), Game Destinations not showing a new schedule until reload, 44 px Menu button on phones. Left as low: Blog Back focuses the skip link, Dashboard can list a record in both WIP and Recent, large upload lists push the Media grid down.
+- Code review (Sonnet): no security holes; fixed lease vs dedupe (D46) and small hardening. Suites: catalog 109/109, publishing 247/247, cache 12/12, phase3-studio 41/41, backup-restore OK, auth-403 incl. new routes, pack:check both formats.
+- Closeout: continuation pack built (receipt, cumulative.patch verified forward/reverse against da7d2f1 with identical tree, manifest, evidence). Not deployed.

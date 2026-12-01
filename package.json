@@ -10,7 +10,9 @@
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply josefyang-db --local",
     "db:seed:local": "wrangler d1 execute josefyang-db --local --file=seed/content.sql && wrangler d1 execute josefyang-db --local --file=seed/dev-placeholders.sql",
-    "pack": "node scripts/pack.mjs"
+    "pack": "node scripts/pack.mjs",
+    "pack:check": "node scripts/pack-check.mjs",
+    "pack:prompt": "node scripts/pack-check.mjs --write-prompt"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.4.8",

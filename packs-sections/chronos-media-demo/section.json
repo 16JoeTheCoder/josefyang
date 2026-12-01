@@ -1,0 +1,35 @@
+{
+  "format": "josefyang-section/1",
+  "moduleId": "showcase-media",
+  "name": "Chronos runway demo",
+  "content": {
+    "heading": {
+      "value": "Move the work. Keep the meeting."
+    },
+    "body": {
+      "value": "There are 2h 59m of unassigned time either way. After moving the draft, I lose the two-hour stretch at the end of the day. That matters if the next task needs an uninterrupted hour and a half."
+    },
+    "linkLabel": {
+      "value": "See how Chronos calculates free time"
+    },
+    "linkUrl": "https://github.com/16JoeTheCoder/chronos/blob/2d2b076fa346bda33fe69b6a09a56ffa82f2ce35/src/core/time/timeLeft.ts#L40",
+    "poster": {
+      "file": "media/runway.webp",
+      "alt": "The Chronos desktop app with fixed commitments, planned work, and an end-of-day buffer in the Flight Plan theme",
+      "mode": "fit"
+    },
+    "video": {
+      "file": "media/runway-demo.mp4",
+      "alt": "Chronos runway recording showing the draft move around the launch sync"
+    },
+    "playLabel": {
+      "value": "Play the 8-second demo"
+    },
+    "failLabel": {
+      "value": "The recording could not play here."
+    },
+    "caption": {
+      "value": "Chronos for Windows · Flight Plan theme · Fictional studio launch"
+    }
+  }
+}

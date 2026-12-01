@@ -2,6 +2,14 @@
 
 A project pack is a zip file, `<slug>.zip`, that holds one project (a "build" on josefyang.com): its page settings, its sections with all their text, and every image and video. Import it in the admin at **Admin → Builds → Import project (.zip)**. It always lands as a **draft**. It is never published automatically. Exporting a build from the build editor ("Export project (.zip)") writes the same format, so export then import round-trips.
 
+A single section can be shipped on its own with the separate format `josefyang-section/1` ([SECTION-PACK.md](SECTION-PACK.md)). For an AI or a human author, [AUTHORING-PROMPT.md](AUTHORING-PROMPT.md) describes both formats and lists the allowed modules.
+
+## How the import behaves
+
+- The zip is unpacked and validated in a background Web Worker; the admin stays responsive and progress is announced. Choosing another file, or **Cancel**, stops the worker and ignores anything it would have returned.
+- The dry run shows the target and the draft revision it was checked against. The import is refused ("check again") if that draft was saved in the meantime.
+- Files upload privately under one lease. **Cancel** before the save removes those uploads. If the save request gets no answer, the admin checks whether it landed (lease and revision) before offering a retry.
+
 ## What is inside the zip
 
 ```
@@ -16,7 +24,8 @@ Rules for files:
 
 - Only `project.json` and `media/<name>` are allowed. No sub-folders, no `..`, no absolute paths.
 - File names use letters, numbers, `.`, `-` and `_` only (no spaces).
-- At most **60 files**, **80 MB in total**, **25 MB per file**.
+- Limits (shared with the section archive, checked by one piece of code in the admin worker, the CLI and the tests): zip file **90 MB** compressed, **80 MB** actually unpacked in total (counted from the real bytes while unpacking, not from the sizes the zip claims), at most **60 files**, images **20 MiB** each, videos **25 MB** each.
+- Every media file's first bytes must match its extension (JPEG, PNG, WebP, AVIF, MP4). Executables, HTML, JavaScript, SVG and anything else are refused whatever they are named. A zip whose declared sizes disagree with the real content is refused.
 - Allowed extensions: `webp`, `png`, `jpg`, `jpeg`, `avif`, `mp4`.
 - Zip the *contents* of the pack folder (so `project.json` is at the top of the zip), not the folder itself. Zip leftovers such as `__MACOSX/` and `.DS_Store` are ignored.
 
@@ -119,7 +128,16 @@ npm run pack -- my-project      # writes dist-packs/my-project.zip
 npm run pack                    # every folder in packs/
 ```
 
-`dist-packs/` is git-ignored. The script checks the same limits as the importer.
+`dist-packs/` is git-ignored. `npm run pack` zips a project from `packs/<slug>/` or a section from `packs-sections/<name>/`, then validates the zip with the same code as the importer.
+
+## Check from the terminal
+
+```
+npm run pack:check -- packs/chronos            # a pack folder
+npm run pack:check -- path/to/file.zip         # a zip of either format
+```
+
+It runs the same TypeScript validator as the browser worker (limits, paths, magic bytes, modules, content, media references) and prints every problem, or `OK`. `npm run pack:prompt` rewrites the module list inside AUTHORING-PROMPT.md from the module registry.
 
 ## Common errors (and the fix)
 

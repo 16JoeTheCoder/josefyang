@@ -5,13 +5,14 @@ import EditBridge from "../components/EditBridge.astro";
 import { env } from "cloudflare:workers";
 import Nav from "../components/Nav.astro";
 import Footer from "../components/Footer.astro";
-import type { SiteSettings } from "../core/settings";
+import type { SeoPage, SiteSettings } from "../core/settings";
 import { fallbackSrc, mediaBase } from "../core/media";
-interface Props { settings: SiteSettings; title?: string; description?: string; active?: string; ogImage?: string; canonical?: string; ogType?: string; /** false = no site nav/footer (the game hub brings its own). */ chrome?: boolean }
-const { settings, title, description, active, canonical, ogImage, ogType = "website", chrome = true } = Astro.props;
+interface Props { settings: SiteSettings; title?: string; description?: string; active?: string; ogImage?: string; canonical?: string; ogType?: string; /** false = no site nav/footer (the game hub brings its own). */ chrome?: boolean; /** Fixed page key for its search overrides (settings.pageSeo). */ pageKey?: SeoPage }
+const { settings, title, description, active, canonical, ogImage, ogType = "website", chrome = true, pageKey } = Astro.props;
 const seo = settings.seo;
-const fullTitle = title ? `${title}, ${seo.title.value}` : seo.title.value;
-const desc = description || seo.description.value;
+const override = pageKey ? { title: settings.pageSeo?.[`${pageKey}Title`]?.value?.trim() ?? "", description: settings.pageSeo?.[`${pageKey}Description`]?.value?.trim() ?? "" } : { title: "", description: "" };
+const fullTitle = override.title || (title ? `${title}, ${seo.title.value}` : seo.title.value);
+const desc = override.description || description || seo.description.value;
 const og = ogImage || (settings.seo.ogImage.mediaId ? new URL(fallbackSrc(mediaBase(env.MEDIA_BASE_URL, Astro.locals.mode), settings.seo.ogImage), Astro.url).href : undefined);
 const beacon = Astro.locals.mode === "published" && env.CF_ANALYTICS_TOKEN
   ? JSON.stringify({ token: env.CF_ANALYTICS_TOKEN, spa: true }) : null;

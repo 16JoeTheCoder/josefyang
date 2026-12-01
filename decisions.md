@@ -148,3 +148,42 @@ What: `games.sort` stays the live order; `draft_sort` is the editor's; Publish o
 
 ### D35. Freshness hard bound 180 s for catalog consumers
 What: provider `max-age=60` + consumer TTL 60 s + last-known-good until 180 s after last contact, then "temporarily unavailable". Posts feed keeps 5 minutes. The importer commits through `POST builds/import` with the revision captured at dry run.
+
+## 2026-12-01 (Phase 3: Studio admin)
+
+### D36. Delivery: session branch + PR, nothing deployed
+What: Phase 3 is committed to `claude/inspiring-feynman-171iqe` with a PR for review. No deploy, no production D1 migration (0010 is local only), no Cloudflare/Search Console account changes.
+Reverse: close the PR.
+
+### D37. The shell loads no content; each workspace loads its own
+What: Dashboard is the default route (`#dashboard`). Every workspace is a dynamic import. `GET bootstrap?parts=a,b` returns only the named parts (no `parts` = the old full payload, kept for old callers). New bounded `GET dashboard`. Cold admin JS: 197 KB → 14.5 KB Brotli (local).
+"Edited since publish" on the Dashboard is `updated_at > published_at` (no draft/live body comparison). A save that changes nothing still counts as a change there; lists keep the exact comparison.
+Reverse: revert src/admin/App.tsx to the Phase 2 version (the legacy bootstrap still works).
+
+### D38. Release Review is a client dialog over unchanged guards
+What: Publish and Schedule open a review (`GET <collection>/<id>/review`) that shows the saved revision, blockers (same validation as publish), destinations by host, live/schedule state and the planned Jakarta time. Confirm sends that revision as `updatedAt`; the Phase 2 CAS rejects anything newer (proved two-tab, tests/e2e/phase3-studio.mjs). No server publish logic changed.
+
+### D39. Import leases (migration 0010)
+What: uploads made for an archive import carry `lease_token` + `lease_until` (2 h). Commit clears the expiry (token kept as provenance, so a lost commit response can be reconciled with `GET media/leases/<token>`). Cancel and the hourly cron delete only private, unreferenced, uncommitted rows. Pending leased rows are hidden from the Library. Pre-existing rows never get a lease.
+Reverse: the columns are inert if unused.
+
+### D40. Media replacement rewritten as guarded, per record (blocker fix)
+What: the Phase 1 "replace everywhere" wrote pages/builds/settings/games drafts without the revision guard (a concurrent save could be overwritten). It is now one CAS batch per record with per-record results (ok / conflict / skipped / missing), drafts only, live copies, schedules and versions untouched, per-use alt and crop kept. The old request body (`usages`) still works.
+
+### D41. Section archive `josefyang-section/1` commits through one guarded endpoint
+What: `POST builds/:id/sections/import` inserts (after a section, top or end) or replaces (same module, same stable sectionId) one section of the draft against the reviewed revision; referenced media must exist.
+
+### D42. SEO overrides and sitemaps
+What: projects gain optional `seoTitle`, `seoDescription`, `socialImage` (used only when set, so existing pages render the same); fixed pages get optional overrides in settings `pageSeo`. `/sitemap.xml` and `/robots.txt` per host list live canonical URLs only (no aliases, drafts, Trash, future posts or previews).
+
+### D43. Analytics stays links
+What: Cloudflare Web Analytics and Search Console destinations with host and freshness notes; native metrics are shown as not configured (no server-side read token exists; the beacon token can't read data).
+
+### D44. Fixed a Phase 2 date bug in schedule display
+What: `formatWhen` combined `dateStyle` with `timeZoneName`, which Chrome rejects ("Invalid option"), so schedule times could throw. Shared `formatIn` in src/admin/time.ts now formats explicit parts.
+
+### D45. Fixed settings publish storing `0` (Phase 2 bug, reproduced by the SEO worker)
+What: the token guard was appended after `ON CONFLICT … DO UPDATE SET published_json = excluded.draft_json`, so it became part of the SET expression and saved a boolean; live settings then fell back to defaults. The guard now sits in both WHERE clauses. Regression check in tests/e2e/phase3-studio.mjs (page title override goes live, other settings intact). The last deploy recorded in log.md (26 Nov) predates Phase 2, so production should not be affected (unverified); any environment that ran Phase 2 and published settings should republish settings after this lands.
+
+### D46. Review fixes: shared bytes under two leases, small hardening
+What: uploading bytes that match a row still pending under an import lease now clears that lease, so canceling the first import can't delete a file a second import (or a plain upload) also uses; the row becomes an ordinary private upload. `bootstrap?parts=` ignores non-own keys (`__proto__` gave 500). Settings replacement no longer builds a regex from the client id. Sitemap omits `lastmod` when unknown. Known, unchanged: an admin can write any media `key` into a draft (admin is trusted; pre-existing for every save); the sitemap uses the request origin, so a workers.dev host would list its own URLs.
