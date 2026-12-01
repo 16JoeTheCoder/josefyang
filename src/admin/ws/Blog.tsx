@@ -39,5 +39,5 @@ export default function Blog({ route, go, toast }: WsProps) {
   if (route.kind === "entry" && route.id) return <EntryRoute id={route.id} go={go} />;
   // While another workspace chunk is loading the shell keeps this one mounted with the new route: render nothing, so the list never rewrites that route.
   if (route.kind !== "devlog" && route.kind !== "blog") return null;
-  return <BlogList key={route.raw} route={route} go={go} toast={toast} />;
+  return <BlogList key={route.path} route={route} go={go} toast={toast} />;
 }

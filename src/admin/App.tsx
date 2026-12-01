@@ -135,7 +135,7 @@ export default function App() {
   useEffect(() => {
     const onHashChange = () => { const next = hashRoute(); if (next !== activeRoute.current) void go(next, true); };
     // A workspace that rewrites its own filters in the URL (replaceState) tells the shell, so links to the bare list still navigate.
-    const onReplaced = (e: Event) => { activeRoute.current = (e as CustomEvent<string>).detail; };
+    const onReplaced = (e: Event) => { const next = (e as CustomEvent<string>).detail; activeRoute.current = next; setRoute(next); };
     window.addEventListener("hashchange", onHashChange);
     window.addEventListener("jy-route-replaced", onReplaced);
     return () => { window.removeEventListener("hashchange", onHashChange); window.removeEventListener("jy-route-replaced", onReplaced); };

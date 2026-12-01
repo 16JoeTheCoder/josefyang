@@ -65,6 +65,8 @@ export function GameEditor({ game, onBack, onChanged, go }: { game: GameRec; onB
     if (mode === "publish") { setPublished(true); setDirty(false); toast("Game is live on the hub."); }
     else toast("Game scheduled. The saved version is captured.");
     setScheduleKey((n) => n + 1);
+    // Publishing cancels a pending schedule and scheduling creates one: re-read so Destinations is current.
+    try { const rows = await api<ScheduleOut[]>("GET", `schedules?owner_type=game&owner_id=${encodeURIComponent(game.id)}`); setPending(rows.find((r) => r.state === "pending") ?? null); } catch { /* the control below shows its own error */ }
     await loadLinks();
     onChanged();
   };

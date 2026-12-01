@@ -18,7 +18,7 @@ export default function Projects({ route, go }: WsProps) {
   if (route.kind === "build") return <Editor id={route.id} go={go} focus={route.query.get("s")} field={route.query.get("f")} />;
   if (route.kind === "placement") return <Placement go={go} />;
   if (route.kind === "templates") return <TemplatesView />;
-  return <List key={route.raw} route={route} go={go} />;
+  return <List key={route.path} route={route} go={go} />;
 }
 
 function Placement({ go }: Pick<WsProps, "go">) {
