@@ -423,6 +423,8 @@ async function saveSetting(ctx: Ctx, key: string) {
 /** Revision signature of all settings rows (a publish only applies if nothing was saved since it read them). */
 const SETTINGS_SIG = "(SELECT COALESCE(GROUP_CONCAT(key || ':' || updated_at, ','), '') FROM (SELECT key, updated_at FROM settings WHERE key != '__publish' ORDER BY key))";
 
+const SETTINGS_GUARD = "EXISTS (SELECT 1 FROM settings WHERE key = '__publish' AND save_token = ?)";
+
 async function publishSettings(ctx: Ctx) {
   const sig = (await db().prepare(`SELECT ${SETTINGS_SIG} AS sig`).first<{ sig: string }>())?.sig ?? "";
   const all = await getSettings();
@@ -438,9 +440,12 @@ async function publishSettings(ctx: Ctx) {
   const [lock] = await db().batch([
     db().prepare(`INSERT INTO settings (key, draft_json, updated_at, save_token) SELECT '__publish', '{}', ?, ? WHERE ${SETTINGS_SIG} = ?
       ON CONFLICT(key) DO UPDATE SET save_token = excluded.save_token, updated_at = excluded.updated_at`).bind(t, token, sig),
-    ...Object.entries(all).map(([k, s]) => guarded(db(),
-      "INSERT INTO settings (key, draft_json, published_json, updated_at) SELECT ?, ?, ?, ? WHERE 1 ON CONFLICT(key) DO UPDATE SET published_json = excluded.draft_json",
-      [k, JSON.stringify(s.value), JSON.stringify(s.value), s.updatedAt || t], g)),
+    // The token guard must sit in both WHERE clauses: appended after `DO UPDATE SET x = …` it would become part of
+    // the SET expression and store a boolean (the Phase 2 bug fixed in Phase 3, D45).
+    ...Object.entries(all).map(([k, s]) => db().prepare(
+      `INSERT INTO settings (key, draft_json, published_json, updated_at) SELECT ?, ?, ?, ? WHERE ${SETTINGS_GUARD}
+       ON CONFLICT(key) DO UPDATE SET published_json = excluded.draft_json WHERE ${SETTINGS_GUARD}`)
+      .bind(k, JSON.stringify(s.value), JSON.stringify(s.value), s.updatedAt || t, token, token)),
     exposeMedia(db(), g, t, refs.map((r) => r.mediaId), refKeys(JSON.stringify(values))),
     ...(cvKey.startsWith("cv/") ? [guarded(db(), "INSERT OR IGNORE INTO public_files (key, public_at) SELECT ?, ? WHERE 1", [cvKey, t], g)] : []),
     snapshotStmt(db(), g, "settings", "all", values, "publish", t),

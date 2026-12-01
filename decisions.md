@@ -181,3 +181,6 @@ What: Cloudflare Web Analytics and Search Console destinations with host and fre
 
 ### D44. Fixed a Phase 2 date bug in schedule display
 What: `formatWhen` combined `dateStyle` with `timeZoneName`, which Chrome rejects ("Invalid option"), so schedule times could throw. Shared `formatIn` in src/admin/time.ts now formats explicit parts.
+
+### D45. Fixed settings publish storing `0` (Phase 2 bug, reproduced by the SEO worker)
+What: the token guard was appended after `ON CONFLICT … DO UPDATE SET published_json = excluded.draft_json`, so it became part of the SET expression and saved a boolean; live settings then fell back to defaults. The guard now sits in both WHERE clauses. Regression check in tests/e2e/phase3-studio.mjs (page title override goes live, other settings intact). Production runs a pre-Phase-2 build, so it was not affected; any environment that ran Phase 2 and published settings should republish settings after this lands.

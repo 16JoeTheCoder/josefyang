@@ -178,6 +178,16 @@ try {
   const r2 = await api("POST", `/media/${rep1.id}/replace`, { withId: m.id, uses: [{ owner_type: "build", owner_id: dup.json.id, field_path: "meta.selectorImage", updatedAt: cur.updatedAt }] });
   check("replacement with a stale revision reports a conflict", r2.status === 200 && r2.json.results[0].status === "conflict", J(r2));
 
+  /* settings publish (page SEO override goes live; regression for the upsert guard bug, D45) */
+  const st = (await api("GET", "/settings")).json;
+  const ps = { ...st.pageSeo.value, aboutTitle: { value: `About Josef ${RUN}` } };
+  const sv = await api("PATCH", "/settings/pageSeo", { value: ps, updatedAt: st.pageSeo.updatedAt });
+  const pubS = await api("POST", "/settings/publish", {});
+  const about = await call("GET", "/about");
+  check("settings publish makes a page title override live", sv.status === 200 && pubS.status === 200 && about.text.includes(`<title>About Josef ${RUN}</title>`), `${J(pubS)} ${about.text.match(/<title>[^<]*/)?.[0]}`);
+  const nav = await call("GET", "/");
+  check("other published settings stay intact after publish", nav.status === 200 && nav.text.includes(st.site.value.logo.value), nav.status);
+
   /* sitemap, robots, seo, analytics */
   const sm = await call("GET", "/sitemap.xml");
   check("sitemap lists live projects only", sm.status === 200 && !sm.text.includes(`/builds/${dupB?.slug}<`), sm.status);
