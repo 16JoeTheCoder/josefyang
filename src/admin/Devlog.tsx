@@ -1,261 +1,40 @@
-/** Blog (notes and articles): writing-first editor on Tiptap, with a side panel for everything else. */
+/**
+ * Post editor (lazy chunk): Tiptap body, inserter (slash menu and "+"), block duplicate/move, safe paste and the
+ * settings panel. The full post is loaded by the workspace with `GET devlog/:id`; this chunk never loads the list.
+ */
 import { Editor, type JSONContent } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import StarterKit from "@tiptap/starter-kit";
 import { strToU8, zipSync } from "fflate";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { parseBlocks, plainText, type ImageAttrs } from "../core/blocks";
 import { noImage, type ImageField, type ImageValue } from "../core/fields";
-import { FAILURE_CATEGORY_ID, type TaxonomyTerm } from "../core/taxonomy";
+import { FAILURE_CATEGORY_ID } from "../core/taxonomy";
 import { slugify } from "../lib/dates";
-import { api, isApiError } from "./api";
+import { api, isApiError, type ApiError } from "./api";
 import { useAutosave } from "./autosave";
+import { applyTextBlock, BlockKeys, canMove, cleanPastedHtml, duplicateBlock, ensureEmptyParagraph, moveBlock, replaceEmptyWith, type BlockId } from "./blog-blocks";
+import { Inserter, type InserterKeys } from "./blog-inserter";
+import { cleanSlug, previewPath, postState, STATE_LABEL, type Entry, type Site } from "./blog-model";
 import { GalleryBlock, ImageBlock, VideoBlock } from "./blog-nodes";
-import type { BuildRec } from "./Builds";
+import { AssignedTerms, useTaxonomy } from "./blog-taxonomy";
+import { useGet } from "./data";
 import { ImageControl } from "./Fields";
 import { uploadFile } from "./Library";
 import { Versions } from "./parts";
-import { ScheduleControl, TrashPanel, type ScheduleOut } from "./publishing";
-import { ago, useAdmin, type MediaItem } from "./state";
+import { ScheduleControl, type ScheduleOut } from "./publishing";
+import { ReleaseReview, type ReviewData, type ScheduleChoice } from "./ReleaseReview";
+import { useAdmin, type MediaItem } from "./state";
+import { formatIn } from "./time";
 import "../styles/blog-prose.css";
 import "./devlog-workspace.css";
+import "./blog.css";
 
-export type PostType = "note" | "article";
-export type Site = "main" | "games";
-export interface Entry {
-  id: string; slug: string; title: string; excerpt: string; body: string; buildId: string | null; hero: ImageValue | null; images: ImageValue[];
-  readMinutes: number | null; date: string; status: "draft" | "published"; updatedAt: number;
-  blocks: JSONContent | null; type: PostType; tags: string[]; tagIds: string[]; sites: Site[]; gameSlug: string | null; publishAt: string | null; seoDescription: string; categories?: string[]; seoTitle?: string; hasDraft?: boolean; livePublishAt?: string | null; publishedAt?: number | null;
-  schedule?: ScheduleOut | null;
-}
+interface BuildLite { id: string; meta: { title: { value: string } } }
 
 const COVER: ImageField = { kind: "image", label: "Cover image", ratio: "16 / 10", modes: ["fill"], empty: "Cover" };
 const LINK_OK = /^(https?:\/\/|mailto:|\/(?![/\\]))/;
 
-type PostState = "draft" | "scheduled" | "published";
-export function postState(e: Pick<Entry, "status" | "publishAt" | "livePublishAt"> & { schedule?: ScheduleOut | null }): PostState {
-  if (e.schedule?.state === "pending") return "scheduled";
-  if (e.status !== "published") return "draft";
-  const scheduledAt = e.livePublishAt === undefined ? e.publishAt : e.livePublishAt;
-  return scheduledAt && Date.parse(scheduledAt) > Date.now() ? "scheduled" : "published";
-}
-const STATE_LABEL: Record<PostState, string> = { draft: "Draft", scheduled: "Scheduled", published: "Published" };
-const toLocalInput = (iso: string | null) => {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return Number.isNaN(+d) ? "" : new Date(+d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-};
-const localDate = (d: Date) => new Date(+d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-const cleanSlug = (slug: string) => slug.replace(/-+/g, "-").replace(/^-|-$/g, "");
-
-/* ---------- taxonomy ---------- */
-
-type TermKind = TaxonomyTerm["kind"];
-
-
-function useTaxonomy() {
-  const [terms, setTerms] = useState<TaxonomyTerm[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await api<TaxonomyTerm[] | { terms: TaxonomyTerm[] }>("GET", "taxonomy");
-      setTerms(Array.isArray(response) ? response : response.terms ?? []);
-      return true;
-    } catch (e) {
-      setError(isApiError(e) ? e.error : "Could not load categories and tags.");
-      return false;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
-  return { terms, error, loading, load };
-}
-
-function TaxonomyManager({ taxonomy, onChanged }: { taxonomy: ReturnType<typeof useTaxonomy>; onChanged: () => Promise<void> }) {
-  const [kind, setKind] = useState<TermKind>("category");
-  const [editingId, setEditingId] = useState("");
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState("");
-  const [error, setError] = useState(false);
-  const noun = kind === "category" ? "category" : "tag";
-  const matching = taxonomy.terms.filter((term) => term.kind === kind);
-  const reset = () => { setEditingId(""); setName(""); setDescription(""); };
-  const submit = async (event: Event) => {
-    event.preventDefault();
-    if (!name.trim() || busy) return;
-    setBusy(true);
-    setFeedback("");
-    setError(false);
-    try {
-      const data = { kind, name: name.trim(), description: description.trim() };
-      await api(editingId ? "PATCH" : "POST", editingId ? "taxonomy/" + encodeURIComponent(editingId) : "taxonomy", data);
-      setFeedback(editingId ? "Changes saved." : (kind === "category" ? "Category" : "Tag") + " created.");
-      reset();
-      await taxonomy.load();
-      await onChanged();
-    } catch (e) { setError(true); setFeedback(isApiError(e) ? e.error : "Could not save the " + noun + "."); }
-    finally { setBusy(false); }
-  };
-  const remove = async (term: TaxonomyTerm) => {
-    if (busy || !window.confirm(`Delete ${term.name}? This removes it from any posts that use it.`)) return;
-    setBusy(true);
-    setFeedback("");
-    setError(false);
-    try {
-      await api("DELETE", "taxonomy/" + encodeURIComponent(term.id));
-      if (editingId === term.id) reset();
-      setFeedback(`${term.name} deleted.`);
-      await taxonomy.load();
-      await onChanged();
-    } catch (e) { setError(true); setFeedback(isApiError(e) ? e.error : "Could not delete the " + noun + "."); }
-    finally { setBusy(false); }
-  };
-  return (
-    <section class="taxonomy-manager" aria-label="Manage categories and tags">
-      <div class="blog-subtabs" aria-label="Term type">
-        <button type="button" aria-pressed={kind === "category"} onClick={() => { setKind("category"); reset(); setFeedback(""); }}>Categories</button>
-        <button type="button" aria-pressed={kind === "tag"} onClick={() => { setKind("tag"); reset(); setFeedback(""); }}>Tags</button>
-      </div>
-      <div class="taxonomy-layout">
-        <form class="taxonomy-form fields" onSubmit={submit}>
-          <h2>{editingId ? "Edit " + noun : kind === "category" ? "New category" : "New tag"}</h2>
-          <label class="field">Name<input required maxLength={kind === "tag" ? 30 : 60} value={name} onInput={(e) => setName(e.currentTarget.value)} /></label>
-          <label class="field">Description <span class="muted small">Optional</span><textarea rows={3} maxLength={240} value={description} onInput={(e) => setDescription(e.currentTarget.value)} /></label>
-          <div class="blog-action-row">
-            <button class="primary" type="submit" disabled={!name.trim() || busy}>{busy ? "Working…" : editingId ? "Save changes" : "Create " + noun}</button>
-            {editingId && <button type="button" onClick={reset} disabled={busy}>Cancel</button>}
-          </div>
-          {feedback && <p class={error ? "warn" : "muted"} role={error ? "alert" : "status"}>{feedback}</p>}
-        </form>
-        <div class="taxonomy-list">
-          {taxonomy.error && <p class="warn" role="alert">{taxonomy.error} <button type="button" onClick={taxonomy.load}>Try again</button></p>}
-          {taxonomy.loading && <p class="muted" role="status">Loading {kind === "category" ? "categories" : "tags"}…</p>}
-          {!taxonomy.loading && !taxonomy.error && !matching.length && <p class="muted">{kind === "category" ? "No categories yet." : "No tags yet."}</p>}
-          <ul>
-            {matching.map((term) => (
-              <li key={term.id}>
-                <div><strong>{term.name}</strong><span class="muted small">{term.slug}</span>{term.description && <p>{term.description}</p>}</div>
-                {term.id === FAILURE_CATEGORY_ID ? <div class="blog-action-row"><span class="muted small">Built in</span><button type="button" class="mini" disabled={busy} onClick={() => { setEditingId(term.id); setName(term.name); setDescription(term.description); setFeedback(""); }}>Edit</button></div> : (
-                  <div class="blog-action-row">
-                    <button type="button" class="mini" disabled={busy} onClick={() => { setEditingId(term.id); setName(term.name); setDescription(term.description); setFeedback(""); }}>Edit</button>
-                    <button type="button" class="mini danger" disabled={busy} onClick={() => void remove(term)} aria-label={"Delete " + term.name}>Delete</button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ---------- catalog ---------- */
-
-interface PostFilters { q: string; type: "" | PostType; state: "" | PostState; build: string; category: string }
-const NO_FILTERS: PostFilters = { q: "", type: "", state: "", build: "", category: "" };
-const FILTER_KEY = "josefyang-admin-post-filters";
-function readPostFilters(): PostFilters {
-  try { return { ...NO_FILTERS, ...JSON.parse(sessionStorage.getItem(FILTER_KEY) ?? "{}") }; }
-  catch { return NO_FILTERS; }
-}
-
-export function DevlogList({ entries, builds, onOpen, onChanged }: { entries: Entry[]; builds: BuildRec[]; onOpen: (id: string) => void; onChanged: () => Promise<void> }) {
-  const [filters, setFilters] = useState(readPostFilters);
-  const [view, setView] = useState<"posts" | "taxonomy">("posts");
-  const [newType, setNewType] = useState<PostType>("article");
-  const [creating, setCreating] = useState(false);
-  const taxonomy = useTaxonomy();
-  const { toast } = useAdmin();
-  const titles = new Map(builds.map((build) => [build.id, build.meta.title.value]));
-  const categories = taxonomy.terms.filter((term) => term.kind === "category");
-  const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
-  const setFilter = (change: Partial<PostFilters>) => setFilters((old) => ({ ...old, ...change }));
-
-  useEffect(() => {
-    try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(filters)); }
-    catch { /* The catalog still works if browser storage is unavailable. */ }
-  }, [filters]);
-
-  const create = async () => {
-    if (creating) return;
-    setCreating(true);
-    try {
-      const r = await api<{ id: string }>("POST", "devlog", { title: newType === "note" ? "Untitled note" : "Untitled article", type: newType });
-      await onChanged();
-      onOpen(r.id);
-    } catch (e) { toast(isApiError(e) ? e.error : "Could not create the post."); }
-    finally { setCreating(false); }
-  };
-  const needle = filters.q.trim().toLowerCase();
-  const list = entries.filter((e) =>
-    (!filters.type || e.type === filters.type) && (!filters.state || postState(e) === filters.state) &&
-    (!filters.build || (filters.build === "unlinked" ? !e.buildId : filters.build === e.buildId)) &&
-    (!filters.category || (e.categories ?? []).includes(filters.category)) &&
-    (!needle || [e.title, e.excerpt, ...(e.tags ?? []), titles.get(e.buildId ?? "") ?? "", ...(e.categories ?? []).map((id) => categoryNames.get(id) ?? "")]
-      .some((text) => text.toLowerCase().includes(needle))));
-  const statuses = Object.keys(STATE_LABEL) as PostState[];
-  const counts = new Map(statuses.map((status) => [status, entries.filter((e) => postState(e) === status).length]));
-  return (
-    <div class="blog-workspace blog-catalog">
-      <header class="blog-catalog-heading">
-        <div><h1>Posts</h1><p class="muted">Write, organize and publish your devlog.</p></div>
-        <div class="blog-create">
-          <label class="sr-only" for="new-post-type">New post format</label>
-          <select id="new-post-type" value={newType} onChange={(e) => setNewType(e.currentTarget.value === "note" ? "note" : "article")}><option value="article">Article</option><option value="note">Note</option></select>
-          <button type="button" class="primary" disabled={creating} onClick={() => void create()}>{creating ? "Creating…" : "New post"}</button>
-        </div>
-      </header>
-      <div class="blog-subtabs" aria-label="Blog workspace">
-        <button type="button" aria-pressed={view === "posts"} onClick={() => setView("posts")}>All posts</button>
-        <button type="button" aria-pressed={view === "taxonomy"} onClick={() => setView("taxonomy")}>Categories &amp; tags</button>
-      </div>
-      {view === "taxonomy" ? <TaxonomyManager taxonomy={taxonomy} onChanged={onChanged} /> : (
-        <>
-          <nav class="blog-status-filters" aria-label="Filter by status">
-            <button type="button" aria-pressed={!filters.state} onClick={() => setFilter({ state: "" })}>All <span>{entries.length}</span></button>
-            {statuses.map((status) => <button type="button" key={status} aria-pressed={filters.state === status} onClick={() => setFilter({ state: status })}>{STATE_LABEL[status]} <span>{counts.get(status)}</span></button>)}
-          </nav>
-          <div class="blog-catalog-filters">
-            <label class="field">Search <input type="search" placeholder="Title, excerpt, tag or build" value={filters.q} onInput={(e) => setFilter({ q: e.currentTarget.value })} /></label>
-            <label class="field">Format <select value={filters.type} onChange={(e) => setFilter({ type: e.currentTarget.value as PostFilters["type"] })}><option value="">All formats</option><option value="note">Notes</option><option value="article">Articles</option></select></label>
-            <label class="field">Project <select value={filters.build} onChange={(e) => setFilter({ build: e.currentTarget.value })}><option value="">All projects</option><option value="unlinked">No project</option>{builds.map((b) => <option key={b.id} value={b.id}>{b.meta.title.value}</option>)}</select></label>
-            <label class="field">Category <select value={filters.category} onChange={(e) => setFilter({ category: e.currentTarget.value })}><option value="">All categories</option>{categories.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>
-            {Object.values(filters).some(Boolean) && <button class="blog-clear" type="button" onClick={() => setFilters(NO_FILTERS)}>Clear</button>}
-          </div>
-          {taxonomy.error && <p class="warn small" role="status">Category filter unavailable. <button type="button" class="mini" onClick={taxonomy.load}>Retry</button></p>}
-          <p class="blog-result muted small" role="status">{list.length} {list.length === 1 ? "post" : "posts"}</p>
-          {list.length ? <div class="blog-catalog-scroll">
-            <table class="blog-post-table">
-              <thead><tr><th scope="col">Post</th><th scope="col">Status</th><th scope="col">Project / category</th><th scope="col">Date</th></tr></thead>
-              <tbody>{list.map((e) => {
-                const state = postState(e);
-                const assigned = (e.categories ?? []).map((id) => categoryNames.get(id)).filter(Boolean);
-                const project = titles.get(e.buildId ?? "");
-                const schedule = state === "scheduled" ? (e.schedule?.state === "pending" ? e.schedule.runAt : e.livePublishAt ?? e.publishAt) : null;
-                return (
-                  <tr key={e.id}>
-                    <td><button type="button" class="blog-post-title" onClick={() => onOpen(e.id)}>{e.title.trim() || "Untitled post"}</button><div class="muted small">{e.type === "article" ? "Article" : "Note"}{e.sites.includes("games") ? " · Game hub" : ""}</div></td>
-                    <td><span class={"state state-" + state}>{STATE_LABEL[state]}</span>{e.hasDraft && <div class="small muted">Unpublished changes</div>}</td>
-                    <td>{project ?? <span class="muted">—</span>}{assigned.length > 0 && <div class="muted small">{assigned.join(", ")}</div>}</td>
-                    <td><time dateTime={schedule ?? e.date}>{schedule ? new Date(schedule).toLocaleString() : e.date}</time><div class="muted small">Edited {ago(e.updatedAt)}</div></td>
-                  </tr>
-                );
-              })}</tbody>
-            </table>
-          </div> : <p class="blog-empty">{entries.length ? "No posts match the current filters." : "Your first draft will appear here."}</p>}
-          <TrashPanel kind="devlog" onRestored={onChanged} />
-        </>
-      )}
-    </div>
-  );
-}
 /* ---------- helpers ---------- */
 
 const bodyToDoc = (body: string): JSONContent => ({
@@ -309,22 +88,27 @@ async function exportPack(e: Entry, buildTitle: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+
+
 /* ---------- the body editor ---------- */
 
-function T({ label, title, act, active, run }: { label: string; title: string; act: string; active?: boolean; run: () => void }) {
+function T({ label, title, act, active, disabled, run }: { label: string; title: string; act: string; active?: boolean; disabled?: boolean; run: () => void }) {
   return (
-    <button type="button" class={`tb ${active ? "on" : ""}`} title={title} aria-label={title} aria-pressed={active === undefined ? undefined : active} data-tb={act}
+    <button type="button" class={`tb ${active ? "on" : ""}`} title={title} aria-label={title} aria-pressed={active === undefined ? undefined : active} data-tb={act} disabled={disabled}
       onMouseDown={(e) => e.preventDefault()} onClick={run}>{label}</button>
   );
 }
 
 interface BodyProps { initial: JSONContent; onDoc: (doc: JSONContent, missingAlt: number) => void; initialMissing: (n: number) => void }
+interface MenuState { mode: "slash" | "plus"; query: string; top: number; left: number }
+const SLASH = /^\/([a-z0-9 ]{0,20})$/i;
 
 function BodyEditor({ initial, onDoc, initialMissing }: BodyProps) {
   const admin = useAdmin();
   const adminRef = useRef(admin);
   adminRef.current = admin;
   const host = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const edRef = useRef<Editor | null>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const videoInput = useRef<HTMLInputElement>(null);
@@ -335,6 +119,13 @@ function BodyEditor({ initial, onDoc, initialMissing }: BodyProps) {
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkVal, setLinkVal] = useState("");
   const [linkErr, setLinkErr] = useState("");
+  const [menu, setMenuState] = useState<MenuState | null>(null);
+  const menuRef = useRef<MenuState | null>(null);
+  const setMenu = (m: MenuState | null) => { menuRef.current = m; setMenuState(m); };
+  const keys = useRef<InserterKeys | null>(null);
+  const [plus, setPlus] = useState<{ top: number } | null>(null);
+  /** Start of the paragraph whose slash menu was dismissed with Escape (stays closed until the line changes). */
+  const dismissed = useRef(-1);
 
   const guard = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
     setBusy((b) => b + 1);
@@ -362,6 +153,30 @@ function BodyEditor({ initial, onDoc, initialMissing }: BodyProps) {
     return m ? imageAttrsFrom(m) : null;
   };
 
+  /** Position of a document offset inside the editor wrapper. */
+  const coords = (pos: number) => {
+    const ed = edRef.current;
+    const box = wrap.current?.getBoundingClientRect();
+    if (!ed || !box) return { top: 0, bottom: 0, left: 0 };
+    const c = ed.view.coordsAtPos(pos);
+    return { top: c.top - box.top, bottom: c.bottom - box.top, left: Math.max(0, c.left - box.left) };
+  };
+  /** Reads the cursor: opens/updates/closes the slash menu and places the "+" beside an empty paragraph. */
+  const sync = (ed: Editor) => {
+    const { selection } = ed.state;
+    const $from = selection.$from;
+    const inTop = selection.empty && $from.depth === 1 && $from.parent.type.name === "paragraph";
+    const text = inTop ? $from.parent.textContent : "";
+    const m = inTop && ed.isFocused ? SLASH.exec(text) : null;
+    if (!m) dismissed.current = -1;
+    if (m && $from.parentOffset === text.length && dismissed.current !== $from.start()) {
+      const c = coords(selection.from);
+      setMenu({ mode: "slash", query: m[1] ?? "", top: c.bottom + 6, left: c.left });
+    } else if (menuRef.current?.mode === "slash") setMenu(null);
+    if (inTop && text === "" && (ed.isFocused || menuRef.current)) setPlus({ top: coords(selection.from).top });
+    else setPlus((p) => (p ? null : p));
+  };
+
   useEffect(() => {
     if (!host.current) return;
     const ed = new Editor({
@@ -373,11 +188,17 @@ function BodyEditor({ initial, onDoc, initialMissing }: BodyProps) {
           strike: false, underline: false,
           link: { openOnClick: false, autolink: true, defaultProtocol: "https", isAllowedUri: (url) => LINK_OK.test(url) },
         }),
-        Placeholder.configure({ placeholder: "Start writing. Paste or drop images straight in." }),
-        ImageBlock, VideoBlock, GalleryBlock.configure({ pickImage }),
+        Placeholder.configure({ placeholder: "Start writing, or type / for blocks. Paste or drop images straight in." }),
+        ImageBlock, VideoBlock, GalleryBlock.configure({ pickImage }), BlockKeys,
       ],
       editorProps: {
-        attributes: { class: "ed-prose bp", role: "textbox", "aria-multiline": "true", "aria-label": "Post body" },
+        attributes: { class: "ed-prose bp", role: "textbox", "aria-multiline": "true", "aria-label": "Post body", "aria-controls": "blog-inserter" },
+        // Pasted HTML is reduced to supported marks and nodes: no styles, classes, ids, media or scripts.
+        transformPastedHTML: cleanPastedHtml,
+        handleKeyDown: (_v, event) => {
+          if (menuRef.current?.mode === "slash" && keys.current?.(event)) { event.preventDefault(); return true; }
+          return false;
+        },
         handlePaste: (_v, event) => {
           const files = [...(event.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
           if (!files.length) return false;
@@ -393,7 +214,9 @@ function BodyEditor({ initial, onDoc, initialMissing }: BodyProps) {
         },
       },
       onUpdate: ({ editor }) => { const json = editor.getJSON(); onDocRef.current(json, missingAltIn(json)); },
-      onTransaction: () => tick((n) => n + 1),
+      onTransaction: ({ editor }) => { tick((n) => n + 1); sync(editor); },
+      onFocus: ({ editor }) => sync(editor),
+      onBlur: () => { if (menuRef.current?.mode === "slash") setMenu(null); if (!menuRef.current) setPlus(null); },
     });
     edRef.current = ed;
     initialMissing(missingAltIn(ed.getJSON()));
@@ -431,7 +254,8 @@ function BodyEditor({ initial, onDoc, initialMissing }: BodyProps) {
     if (files.length < 2 || files.length > 8) { adminRef.current.toast("Pick 2 to 8 images for a gallery."); return; }
     const items: ImageAttrs[] = [];
     for (const f of files) { const it = await upload(f); if (it) items.push(imageAttrsFrom(it)); }
-    if (items.length >= 2) edRef.current?.chain().focus().insertContent({ type: "gallery", attrs: { images: items } }).run();
+    const editor = edRef.current;
+    if (items.length >= 2 && editor) replaceEmptyOrInsert(editor, { type: "gallery", attrs: { images: items } });
     else if (items.length) adminRef.current.toast("A gallery needs at least 2 images.");
   };
   const onVideo = async (e: Event) => {
@@ -441,10 +265,47 @@ function BodyEditor({ initial, onDoc, initialMissing }: BodyProps) {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) { adminRef.current.toast("Videos can be up to 25 MB."); return; }
     const item = await guard(async () => { const fd = new FormData(); fd.append("original", file); return api<MediaItem>("POST", "media", fd); });
-    if (item) {
+    const editor = edRef.current;
+    if (item && editor) {
       await adminRef.current.refreshMedia();
-      edRef.current?.chain().focus().insertContent({ type: "video", attrs: { mediaId: item.id, key: item.key, original: item.original, w: item.w, h: item.h, alt: "", caption: "" } }).run();
+      replaceEmptyOrInsert(editor, { type: "video", attrs: { mediaId: item.id, key: item.key, original: item.original, w: item.w, h: item.h, alt: "", caption: "" } });
     }
+  };
+  /** Media inserted from the file inputs: into the empty paragraph the inserter prepared, else after the current block. */
+  const replaceEmptyOrInsert = (editor: Editor, node: { type: string; attrs: Record<string, unknown> }) => {
+    const { $from } = editor.state.selection;
+    if ($from.depth === 1 && $from.parent.type.name === "paragraph" && $from.parent.content.size === 0) replaceEmptyWith(editor, node);
+    else { ensureEmptyParagraph(editor); replaceEmptyWith(editor, node); }
+  };
+
+  const openPlus = () => {
+    const editor = edRef.current;
+    if (!editor || menuRef.current) { setMenu(null); edRef.current?.commands.focus(); return; }
+    const c = coords(editor.state.selection.from);
+    setMenu({ mode: "plus", query: "", top: c.bottom + 6, left: c.left });
+  };
+  const closeMenu = () => {
+    const editor = edRef.current;
+    if (menuRef.current?.mode === "slash" && editor) dismissed.current = editor.state.selection.$from.start();
+    setMenu(null);
+    editor?.commands.focus();
+  };
+  const pick = async (id: BlockId) => {
+    const editor = edRef.current;
+    const m = menuRef.current;
+    setMenu(null);
+    if (!editor || !m) return;
+    if (m.mode === "slash") {
+      const { $from } = editor.state.selection;
+      editor.chain().focus().deleteRange({ from: $from.start(), to: $from.pos }).run();
+    } else ensureEmptyParagraph(editor);
+    if (id === "image") {
+      const im = await pickImage();
+      if (im) replaceEmptyWith(editor, { type: "image", attrs: im });
+      else editor.commands.focus();
+    } else if (id === "gallery") galleryInput.current?.click();
+    else if (id === "video") videoInput.current?.click();
+    else applyTextBlock(editor, id);
   };
 
   const c = () => edRef.current!.chain().focus();
@@ -469,15 +330,11 @@ function BodyEditor({ initial, onDoc, initialMissing }: BodyProps) {
         <T label="Link" title="Link (Ctrl+K)" act="link" active={on("link")} run={openLink} />
         <T label="Code" title="Inline code" act="code" active={on("code")} run={() => c().toggleCode().run()} />
         <span class="tb-sep" aria-hidden="true" />
-        <T label="List" title="Bulleted list" act="ul" active={on("bulletList")} run={() => c().toggleBulletList().run()} />
-        <T label="1." title="Numbered list" act="ol" active={on("orderedList")} run={() => c().toggleOrderedList().run()} />
-        <T label="Quote" title="Quote" act="quote" active={on("blockquote")} run={() => c().toggleBlockquote().run()} />
-        <T label="{ }" title="Code block" act="codeblock" active={on("codeBlock")} run={() => c().toggleCodeBlock().run()} />
-        <T label="Divider" title="Divider" act="hr" run={() => c().setHorizontalRule().run()} />
+        <T label="+ Block" title="Insert a block (or type / on an empty line)" act="insert" active={!!menu} run={openPlus} />
         <span class="tb-sep" aria-hidden="true" />
-        <T label="Image" title="Insert image" act="image" run={async () => { const im = await pickImage(); if (im) edRef.current?.chain().focus().insertContent({ type: "image", attrs: im }).run(); }} />
-        <T label="Gallery" title="Insert gallery (2 to 8 images)" act="gallery" run={() => galleryInput.current?.click()} />
-        <T label="Video" title="Insert video (MP4, up to 25 MB)" act="video" run={() => videoInput.current?.click()} />
+        <T label="Up" title="Move block up (Alt+Shift+Up)" act="block-up" disabled={!canMove(ed, -1)} run={() => { if (edRef.current) moveBlock(edRef.current, -1); }} />
+        <T label="Down" title="Move block down (Alt+Shift+Down)" act="block-down" disabled={!canMove(ed, 1)} run={() => { if (edRef.current) moveBlock(edRef.current, 1); }} />
+        <T label="Duplicate" title="Duplicate block (Alt+Shift+D)" act="block-dup" run={() => { if (edRef.current) duplicateBlock(edRef.current); }} />
         {busy > 0 && <span class="tb-busy small" role="status">Uploading…</span>}
         <input ref={galleryInput} type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,.heic" multiple hidden onChange={onGallery} />
         <input ref={videoInput} type="file" accept="video/mp4" hidden onChange={onVideo} />
@@ -491,53 +348,31 @@ function BodyEditor({ initial, onDoc, initialMissing }: BodyProps) {
           {linkErr && <span class="warn small" role="alert">{linkErr}</span>}
         </form>
       )}
-      <div ref={host} class="ed-host" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openLink(); } }} />
-      <p class="blog-document-count muted small">{words} {words === 1 ? "word" : "words"}</p>
+      <div class="ed-host-wrap" ref={wrap}>
+        <div ref={host} class="ed-host" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openLink(); } }} />
+        {plus && <button type="button" class="blog-plus" style={{ top: `${plus.top}px` }} aria-label="Insert block" aria-haspopup="listbox" aria-expanded={menu?.mode === "plus"} aria-controls="blog-inserter"
+          onMouseDown={(e) => e.preventDefault()} onClick={openPlus}>+</button>}
+        {menu && <Inserter mode={menu.mode} query={menu.query} top={menu.top} left={menu.left} keys={keys} onPick={(id) => void pick(id)} onClose={closeMenu} />}
+      </div>
+      <p class="sr-only" role="status" aria-live="polite">{menu ? "Insert menu open. Use the arrow keys, Enter to choose, Escape to close." : ""}</p>
+      <p class="blog-document-count muted small">{words} {words === 1 ? "word" : "words"} <span class="blog-keys">· Alt+Shift+Up/Down moves a block, Alt+Shift+D duplicates it</span></p>
     </div>
   );
 }
 
-/* ---------- post settings ---------- */
+/* ---------- the post editor ---------- */
 
-function AssignedTerms({ terms, value, onChange, kind }: { terms: TaxonomyTerm[]; value: string[]; onChange: (selected: string[]) => void; kind: TermKind }) {
-  const isCategory = kind === "category";
-  const limit = isCategory ? 12 : 8;
-  const available = terms.filter((term) => term.kind === kind);
-  const labels = new Map(available.map((term) => [term.id, term.name]));
-  const heading = isCategory ? "Categories" : "Tags";
-  const add = (event: Event) => {
-    const input = event.currentTarget as HTMLSelectElement;
-    const selected = input.value;
-    if (selected && !value.includes(selected) && value.length < limit) onChange([...value, selected]);
-    input.value = "";
-  };
-  return (
-    <div class="field">
-      <label for={"post-term-" + kind}>{heading}</label>
-      {value.length > 0 && <ul class="post-terms">{value.map((selected) => (
-        <li key={selected}>{labels.get(selected) ?? selected}<button type="button" class="mini" aria-label={"Remove " + (labels.get(selected) ?? selected)} onClick={() => onChange(value.filter((x) => x !== selected))}>Remove</button></li>
-      ))}</ul>}
-      <select id={"post-term-" + kind} disabled={value.length >= limit || !available.some((term) => !value.includes(term.id))} onChange={add}>
-        <option value="">{value.length >= limit ? "Limit reached" : isCategory ? "Add a category" : "Add a tag"}</option>
-        {available.filter((term) => !value.includes(term.id)).map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}
-      </select>
-      {available.length === 0 && <p class="muted small">Manage {heading.toLowerCase()} in the posts catalog.</p>}
-    </div>
-  );
-}
-
-type PublishIntent = "save" | "publish" | "unpublish";
 type PostPanel = "content" | "seo" | "publishing";
 const POST_PANELS: { id: PostPanel; label: string }[] = [
   { id: "content", label: "Content" },
   { id: "seo", label: "SEO" },
   { id: "publishing", label: "Publishing" },
 ];
+const STALE: ApiError = { status: 409, error: "This post changed in another tab after you reviewed it." };
 
-export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entry; builds: BuildRec[]; onBack: () => void; onChanged: () => Promise<void> }) {
+export default function DevlogEditor({ entry, builds, onBack, onReload }: { entry: Entry; builds: BuildLite[]; onBack: () => void; onReload: () => Promise<Entry> }) {
   const { toast } = useAdmin();
   const taxonomy = useTaxonomy();
-  const pendingIntent = useRef<PublishIntent>("save");
   const [publication, setPublication] = useState(() => ({
     status: entry.status,
     hasDraft: entry.hasDraft ?? false,
@@ -547,49 +382,44 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
   const [bodyKey, setBodyKey] = useState(0);
   const [versionsKey, setVersionsKey] = useState(0);
   const [scheduleKey, setScheduleKey] = useState(0);
+  const [reviewMode, setReviewMode] = useState<null | "publish" | "schedule">(null);
+
+  /** The PATCH body (the existing contract). */
+  const bodyOf = (v: Entry, updatedAt: number, intent: "save" | "publish" | "unpublish", status: Entry["status"]) => ({
+    slug: cleanSlug(v.slug), title: v.title, excerpt: v.excerpt, body: v.body, buildId: v.buildId, hero: v.hero, images: v.images,
+    readMinutes: v.readMinutes, date: v.date, status, updatedAt, blocks: v.blocks, type: v.type,
+    tagIds: v.tagIds, categories: v.categories ?? [], seoTitle: v.seoTitle ?? "", seoDescription: v.seoDescription,
+    sites: v.sites, gameSlug: v.gameSlug, publishAt: intent === "publish" ? null : v.publishAt, intent, tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
   const a = useAutosave<Entry>(entry, entry.updatedAt, async (v, updatedAt, keepalive) => {
-    const intent = pendingIntent.current;
-    pendingIntent.current = "save";
     const response = await api<{ updatedAt: number; hasDraft?: boolean; status?: Entry["status"]; livePublishAt?: string | null; schedule?: ScheduleOut | null }>(
-      "PATCH", "devlog/" + entry.id, {
-        slug: cleanSlug(v.slug), title: v.title, excerpt: v.excerpt, body: v.body, buildId: v.buildId, hero: v.hero, images: v.images,
-        readMinutes: v.readMinutes, date: v.date, status: publication.status, updatedAt, blocks: v.blocks, type: v.type,
-        tagIds: v.tagIds, categories: v.categories ?? [], seoTitle: v.seoTitle ?? "", seoDescription: v.seoDescription,
-        sites: v.sites, gameSlug: v.gameSlug, publishAt: v.publishAt, intent, tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      }, { keepalive }
-    );
+      "PATCH", "devlog/" + entry.id, bodyOf(v, updatedAt, "save", publication.status), { keepalive });
     if (response.schedule !== undefined) setSchedule(response.schedule);
-    else if (intent === "publish" || intent === "unpublish") setSchedule(null);
-    if (intent !== "save") setScheduleKey((n) => n + 1);
-    const scheduledOnly = intent === "publish" && response.schedule?.state === "pending";
     setPublication((previous) => ({
-      status: response.status ?? (scheduledOnly ? previous.status : intent === "publish" ? "published" : intent === "unpublish" ? "draft" : previous.status),
-      hasDraft: response.hasDraft ?? (intent === "save" && previous.status === "published"),
-      livePublishAt: response.livePublishAt === undefined
-        ? intent === "publish" && !scheduledOnly ? v.publishAt : intent === "unpublish" ? null : previous.livePublishAt
-        : response.livePublishAt,
+      status: response.status ?? previous.status,
+      hasDraft: response.hasDraft ?? previous.status === "published",
+      livePublishAt: response.livePublishAt === undefined ? previous.livePublishAt : response.livePublishAt,
     }));
     return response;
   });
   const e = a.value;
-  const previewUrl = "/preview/devlog/" + entry.id;
   const latest = useRef(e);
   latest.current = e;
   const set = (patch: Partial<Entry>) => { const next = { ...latest.current, ...patch }; latest.current = next; a.setValue(next); };
   const [missing, setMissing] = useState(0);
   const [panel, setPanel] = useState<PostPanel>("content");
   const [panelOpen, setPanelOpen] = useState(() => matchMedia("(min-width: 901px)").matches);
-  const [operation, setOperation] = useState<"publishing" | "unpublishing" | "deleting" | null>(null);
+  const [operation, setOperation] = useState<"unpublishing" | "deleting" | null>(null);
   const bodyDoc = useRef<JSONContent>(e.blocks ?? bodyToDoc(e.body));
   const writing = useRef<HTMLDivElement>(null);
   const state = postState({ ...e, ...publication, schedule });
-  const future = !!e.publishAt && Date.parse(e.publishAt) > Date.now();
   const missingAlt = missing + Number(!!e.hero?.mediaId && !e.hero.alt.trim()) + e.images.filter((image) => image.mediaId && !image.alt.trim()).length;
-  const publishLabel = state !== "draft" ? state === "scheduled" ? "Update schedule" : future ? "Reschedule" : "Publish changes" : future ? "Schedule" : "Publish";
+  const canRelease = !operation && missingAlt === 0 && !!e.title.trim() && !!cleanSlug(e.slug);
   const statusLine = a.status === "saving" ? "Saving draft…" : a.status === "offline" ? "Offline, draft pending" : a.status === "conflict" || a.status === "error"
     ? a.error || "Could not save draft"
     : publication.hasDraft || (publication.status === "published" && a.isDirty()) ? "Unpublished changes"
     : state === "draft" && a.status === "saved" ? "Draft saved" : STATE_LABEL[state];
+  const links = useGet<ReviewData>(panelOpen && panel === "publishing" ? `devlog/${entry.id}/review?v=${versionsKey}` : null);
 
   const onTitle = (title: string) => {
     const auto = publication.status !== "published" && (e.slug === slugify(e.title) || e.slug === "" || e.slug === entry.id || /^untitled-(note|article)/.test(e.slug));
@@ -600,27 +430,39 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
     if (has && e.sites.length === 1) { toast("Show the post on at least one site."); return; }
     set({ sites: has ? e.sites.filter((x) => x !== s) : [...e.sites, s] });
   };
-  const changePublication = async (intent: "publish" | "unpublish") => {
+
+  /** Re-reads the saved post after a release action and aligns the save revision (the editor buffer is untouched). */
+  const syncMeta = async () => {
+    const found = await onReload();
+    latest.current = { ...latest.current, publishAt: found.publishAt };
+    a.reset(latest.current, found.updatedAt);
+    setPublication({ status: found.status, hasDraft: found.hasDraft ?? false, livePublishAt: found.livePublishAt === undefined ? found.publishAt : found.livePublishAt });
+    setSchedule(found.schedule ?? null);
+    setVersionsKey((n) => n + 1);
+    setScheduleKey((n) => n + 1);
+  };
+  const confirmRelease = async (revision: number, when: ScheduleChoice | null) => {
+    // The reviewed revision must be exactly what this editor holds: otherwise another tab saved in between.
+    if (revision !== a.rev()) throw STALE;
+    if (when) { await api("POST", `devlog/${entry.id}/schedule`, { runAt: when.runAt, tz: when.tz, updatedAt: revision }); return; }
+    await api("PATCH", "devlog/" + entry.id, bodyOf(latest.current, revision, "publish", publication.status));
+  };
+  const released = async (mode: "publish" | "schedule") => {
+    await syncMeta();
+    toast(mode === "publish" ? "Published." : "Scheduled.");
+  };
+  const unpublish = async () => {
     if (operation) return;
-    if (intent === "publish") {
-      if (missingAlt) { toast("Add alt text to every image and video first."); return; }
-      if (!e.title.trim() || !cleanSlug(e.slug)) { toast("Add a title and web address first."); return; }
-    }
-    setOperation(intent === "publish" ? "publishing" : "unpublishing");
+    setOperation("unpublishing");
     try {
       await a.flush();
-      pendingIntent.current = intent;
-      a.setValue({ ...latest.current });
-      await a.flush();
-      setVersionsKey((n) => n + 1);
-      await onChanged();
-    } catch (error) {
-      pendingIntent.current = "save";
-      toast(isApiError(error) ? error.error : error instanceof Error ? error.message : "The publication change did not save.");
-    } finally { setOperation(null); }
+      await api("PATCH", "devlog/" + entry.id, bodyOf(latest.current, a.rev(), "unpublish", publication.status));
+      await syncMeta();
+    } catch (error) { toast(isApiError(error) ? error.error : "The change did not save."); }
+    finally { setOperation(null); }
   };
   const goBack = async () => {
-    try { await a.flush(); await onChanged(); onBack(); }
+    try { await a.flush(); onBack(); }
     catch (error) { toast(isApiError(error) ? error.error : "The draft could not be saved."); }
   };
   const preview = async (event: MouseEvent) => {
@@ -628,21 +470,18 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
     event.preventDefault();
     const tab = window.open("about:blank", "_blank");
     if (tab) tab.opener = null;
-    try { await a.flush(); if (tab) tab.location.href = previewUrl; else toast("Allow pop-ups to open the preview."); }
+    try { await a.flush(); if (tab) tab.location.href = previewPath(latest.current); else toast("Allow pop-ups to open the preview."); }
     catch (error) { tab?.close(); toast(isApiError(error) ? error.error : "Save the draft to open the preview."); }
   };
   const del = async () => {
     if (operation || !confirm("Move this post to Trash? You can restore it from Trash. Restoring brings it back as a draft.")) return;
     setOperation("deleting");
-    try { await a.flush(); await api("DELETE", "devlog/" + entry.id); await onChanged(); onBack(); }
+    try { await a.flush(); await api("DELETE", "devlog/" + entry.id); toast("Moved to Trash."); onBack(); }
     catch (error) { toast(isApiError(error) ? error.error : "Could not move the post to Trash."); }
     finally { setOperation(null); }
   };
   const reloadEntry = async () => {
-    await onChanged();
-    const rows = await api<Entry[]>("GET", "devlog");
-    const found = rows.find((row) => row.id === entry.id);
-    if (!found) throw new Error("Could not reload the post.");
+    const found = await onReload();
     latest.current = found;
     bodyDoc.current = found.blocks ?? bodyToDoc(found.body);
     a.reset(found, found.updatedAt);
@@ -654,23 +493,29 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
   const buildTitle = builds.find((b) => b.id === e.buildId)?.meta.title.value ?? "";
   const openPanel = (id: PostPanel) => { setPanel(id); setPanelOpen(true); };
   const resizeTitle = (target: HTMLTextAreaElement) => { target.style.height = "auto"; target.style.height = target.scrollHeight + "px"; };
+  const releaseBlocked = missingAlt > 0 ? "Add alt text to every image and video first." : !e.title.trim() || !cleanSlug(e.slug) ? "Add a title and web address first." : "";
+  const gameOnly = !e.sites.includes("main");
+  const live = links.data?.live;
 
   return (
     <div class="blog-ed blog-workspace">
       <header class="statusbar blog-bar blog-workspace-bar">
         <button type="button" class="linkish blog-back" onClick={() => void goBack()}>All posts</button>
         <div class="blog-save-state"><span class={"status status-" + a.status} role="status">{statusLine}</span>
+          {a.status === "conflict" && <button type="button" class="mini" onClick={() => { if (confirm("Discard your unsaved edits here and load the latest saved version?")) void reloadEntry().catch(() => toast("Could not reload the post.")); }}>Reload latest</button>}
           {missingAlt > 0 && <span class="warn small" id="alt-warn">{missingAlt} media {missingAlt === 1 ? "item needs" : "items need"} alt text</span>}
         </div>
         <div class="blog-action-row">
           <button type="button" disabled={!!operation} onClick={() => void a.flush().catch((error) => toast(isApiError(error) ? error.error : "The draft could not be saved."))}>Save</button>
-          <a class="blog-preview" href={previewUrl} target="_blank" rel="noopener" onClick={(event) => void preview(event)}>Preview</a>
+          <a class="blog-preview" href={previewPath(e)} target="_blank" rel="noopener" onClick={(event) => void preview(event)}>Preview</a>
           <button type="button" class="blog-panel-toggle" aria-expanded={panelOpen} aria-controls="post-panel" onClick={() => setPanelOpen(!panelOpen)}>Settings</button>
-          <button type="button" class="primary" disabled={!!operation || missingAlt > 0 || !e.title.trim() || !cleanSlug(e.slug)} aria-describedby={missingAlt > 0 ? "alt-warn" : undefined} onClick={() => void changePublication("publish")}>
-            {operation === "publishing" ? "Updating…" : publishLabel}
+          <button type="button" disabled={!canRelease} title={releaseBlocked || undefined} onClick={() => setReviewMode("schedule")}>{schedule ? "Reschedule…" : "Schedule…"}</button>
+          <button type="button" class="primary" disabled={!canRelease} title={releaseBlocked || undefined} aria-describedby={missingAlt > 0 ? "alt-warn" : undefined} onClick={() => setReviewMode("publish")}>
+            {state === "published" ? "Publish changes" : "Publish"}
           </button>
         </div>
       </header>
+      {reviewMode && <ReleaseReview owner="devlog" id={entry.id} mode={reviewMode} flush={() => a.flush()} onConfirm={confirmRelease} onDone={(m) => released(m)} onClose={() => setReviewMode(null)} />}
       <div class={"blog-grid blog-writing-grid" + (panelOpen ? "" : " writing-wide")}>
         <div class="blog-main blog-writing" ref={writing}>
           <div class="blog-document">
@@ -691,6 +536,7 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
           {panel === "content" && <section class="fields post-panel-fields" aria-label="Content settings">
             <label class="field">Format<select value={e.type} onChange={(event) => set({ type: event.currentTarget.value === "note" ? "note" : "article" })}><option value="article">Article</option><option value="note">Note</option></select></label>
             <label class="field">Linked project<select value={e.buildId ?? ""} onChange={(event) => set({ buildId: event.currentTarget.value || null })}><option value="">None</option>{builds.map((b) => <option key={b.id} value={b.id}>{b.meta.title.value}</option>)}</select></label>
+            {e.buildId && <p class="small"><a href={`#build/${e.buildId}`}>Open the linked project</a></p>}
             <label class="field">Excerpt <span class="muted small">{e.excerpt.length} / 220</span><textarea rows={3} maxLength={220} value={e.excerpt} onInput={(event) => set({ excerpt: event.currentTarget.value })} /></label>
             <ImageControl id="hero" field={COVER} value={e.hero ?? noImage("fill")} onChange={(v) => set({ hero: v.mediaId ? v : null })} />
             {taxonomy.error && <p class="warn small" role="alert">{taxonomy.error} <button type="button" class="mini" onClick={taxonomy.load}>Retry</button></p>}
@@ -717,18 +563,24 @@ export function DevlogEditor({ entry, builds, onBack, onChanged }: { entry: Entr
             </fieldset>
             {e.sites.includes("games") && <label class="field">Linked game slug<input value={e.gameSlug ?? ""} maxLength={60} placeholder="my-game" onInput={(event) => set({ gameSlug: event.currentTarget.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") || null })} /></label>}
             <label class="field">Entry date<input type="date" value={e.date} onInput={(event) => { if (event.currentTarget.value) set({ date: event.currentTarget.value }); }} /></label>
-            <label class="field">Schedule <span class="muted small">Leave empty to publish immediately</span>
-              <input type="datetime-local" value={toLocalInput(e.publishAt)} onInput={(event) => {
-                const value = event.currentTarget.value;
-                if (!value) set({ publishAt: null });
-                else { const date = new Date(value); if (Number.isFinite(+date)) set({ publishAt: date.toISOString(), date: localDate(date) }); }
-              }} />
-            </label>
-            {publication.livePublishAt && state === "scheduled" && !schedule && <p class="muted small">Live schedule: {new Date(publication.livePublishAt).toLocaleString()}</p>}
+            <section class="blog-links" aria-label="Links">
+              <h3>Links</h3>
+              {links.error && <p class="warn small" role="status">{links.error} <button type="button" class="mini" onClick={() => void links.reload()}>Try again</button></p>}
+              {links.loading && !links.data && <p class="muted small" role="status">Checking links…</p>}
+              <ul>
+                <li><span>Preview (private, noindex)</span> <a href={previewPath(e)} target="_blank" rel="noopener">{previewPath(e)}</a></li>
+                {!links.data ? null : live?.isLive && live.url ? <li><span>Live</span> <a href={live.url} target="_blank" rel="noopener">{live.url.replace(/^https?:\/\//, "")}</a>{gameOnly ? <span class="muted small"> (game catalog copy)</span> : null}</li>
+                  : <li class="muted small">Not live yet, so there is no public link.</li>}
+              </ul>
+              {gameOnly && <p class="muted small">Game-only: /devlog/{e.slug || "address"} on the main site redirects to the catalog copy and stays out of the main Devlog list and RSS.</p>}
+              {links.data && !live?.isLive && links.data.destinations.length > 0 && <p class="muted small">Will go live at: {links.data.destinations.map((d) => `${d.label} (${d.host})`).join(", ")}.</p>}
+            </section>
+            {e.publishAt && <p class="muted small">Older public date on this post: {formatIn(e.publishAt)}. Publishing from the review clears it.</p>}
             <ScheduleControl ownerType="devlog" ownerId={entry.id} getRev={a.rev} flush={a.flush} disabled={!!operation} createForm={false} refreshKey={scheduleKey}
-              onChanged={(pending) => { setSchedule(pending); void onChanged(); }} />
+              onChanged={(pending) => setSchedule(pending)} />
+            <p class="muted small">Use Publish or Schedule at the top to review and release this version.</p>
             <div class="panel-actions blog-action-row">
-              {publication.status === "published" && <button type="button" disabled={!!operation} onClick={() => void changePublication("unpublish")}>{operation === "unpublishing" ? "Updating…" : "Return to draft"}</button>}
+              {publication.status === "published" && <button type="button" disabled={!!operation} onClick={() => void unpublish()}>{operation === "unpublishing" ? "Updating…" : "Return to draft"}</button>}
               <button type="button" disabled={!!operation} onClick={() => exportPack(e, buildTitle).catch(() => toast("Export failed."))}>Export post pack</button>
               <button type="button" class="danger" disabled={!!operation} onClick={() => void del()}>Move to Trash</button>
             </div>

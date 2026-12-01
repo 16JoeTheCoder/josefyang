@@ -3,7 +3,9 @@
  * the Preact admin without a framework bridge. Captions and alt text are edited in place.
  */
 import { Node, type Editor } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 import type { ImageAttrs, VideoAttrs } from "../core/blocks";
+import { duplicateBlock, moveBlock } from "./blog-blocks";
 
 export interface MediaNodeOptions {
   /** Opens the media picker and resolves to image attrs (or null when cancelled). */
@@ -56,6 +58,26 @@ function remover(editor: Editor, getPos: () => number | undefined, ref: { node: 
   };
 }
 
+/** Visible Up / Down / Duplicate buttons for a media block (the keyboard shortcuts work too). */
+function blockTools(editor: Editor, getPos: () => number | undefined): HTMLButtonElement[] {
+  const make = (label: string, aria: string, run: () => void) => {
+    const b = btn(label, label.toLowerCase());
+    b.setAttribute("aria-label", aria);
+    b.addEventListener("click", () => {
+      const pos = getPos();
+      if (pos === undefined) return;
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)));
+      run();
+    });
+    return b;
+  };
+  return [
+    make("Up", "Move block up", () => moveBlock(editor, -1)),
+    make("Down", "Move block down", () => moveBlock(editor, 1)),
+    make("Duplicate", "Duplicate block", () => duplicateBlock(editor)),
+  ];
+}
+
 export const ImageBlock = Node.create<MediaNodeOptions>({
   name: "image",
   group: "block",
@@ -76,7 +98,7 @@ export const ImageBlock = Node.create<MediaNodeOptions>({
       const bar = el("div", "ed-fig-bar");
       const size = btn("", "size");
       const del = btn("Remove", "remove", "danger");
-      put(bar, size, del);
+      put(bar, size, ...blockTools(editor, getPos), del);
       put(dom, img, cap, alt, bar);
       const paint = (n: import("@tiptap/pm/model").Node) => {
         const a = n.attrs as ImageAttrs;
@@ -125,7 +147,7 @@ export const GalleryBlock = Node.create<MediaNodeOptions>({
       const add = btn("Add image", "add");
       const del = btn("Remove gallery", "remove", "danger");
       const note = el("span", "ed-note small");
-      put(bar, add, del, note);
+      put(bar, add, ...blockTools(editor, getPos), del, note);
       put(dom, grid, bar);
       const imgs = () => (ref.node.attrs.images as ImageAttrs[]) ?? [];
       const paint = (n: import("@tiptap/pm/model").Node) => {
@@ -194,7 +216,7 @@ export const VideoBlock = Node.create({
       const alt = field("Alt text (required): what the clip shows", "Alt text", "ed-alt", 200);
       const bar = el("div", "ed-fig-bar");
       const del = btn("Remove", "remove", "danger");
-      put(bar, del);
+      put(bar, ...blockTools(editor, getPos), del);
       put(dom, video, cap, alt, bar);
       const paint = (n: import("@tiptap/pm/model").Node) => {
         const a = n.attrs as VideoAttrs;
