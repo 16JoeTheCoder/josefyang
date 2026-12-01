@@ -1,0 +1,37 @@
+/* Projects workspace (Phase 3): list state, editor mode toggle, inspector drawer, section layers. */
+.project-library-table tr.is-selected td { background: color-mix(in srgb, var(--sun) 8%, var(--white)); }
+.project-library-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--sun); }
+.project-library-table .pub { font-weight: 650; }
+.project-library-table .pub-changes::before, .project-library-table .pub-live::before, .project-library-table .pub-draft::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-inline-end: 6px; border-radius: 50%; background: var(--muted);
+}
+.project-library-table .pub-live::before { background: var(--black); }
+.project-library-table .pub-changes::before { background: var(--sun); }
+.project-library-table td:last-child { white-space: nowrap; text-align: end; }
+
+.project-editor .visual-workspace-actions .seg { display: inline-flex; }
+.project-editor .statusbar .problems { flex-basis: 100%; }
+.project-editor .statusbar .problems button.linkish { min-height: 0; text-align: start; font: inherit; }
+
+.visual-layer.is-selected { border-color: var(--sun); background: color-mix(in srgb, var(--sun) 8%, var(--white)); }
+.visual-layer .visual-collection-actions { margin-top: 4px; }
+
+.project-drawer-bar { display: none; }
+
+/* Below 900px the inspector is a drawer, opened from the toolbar. */
+@media (max-width: 900px) {
+  .admin .visual-workspace.project-editor { display: block; height: auto; min-height: 0; }
+  .project-editor .visual-workspace-body { grid-template-columns: minmax(0, 1fr); }
+  .project-editor .visual-workspace-body > .preview { height: clamp(420px, 72svh, 760px); }
+  .project-editor .visual-inspector.is-drawer {
+    position: fixed; inset-block: 0; inset-inline-end: 0; z-index: 60;
+    width: min(420px, 100vw); overflow: auto; border-inline-start: 1px solid var(--hairline); border-top: 0;
+    box-shadow: var(--shadow-soft);
+  }
+  .project-editor .visual-inspector.is-drawer[hidden] { display: none; }
+  .project-editor .visual-inspector.is-drawer:focus { outline: none; }
+  .project-editor .visual-inspector-heading { position: sticky; }
+  .project-editor .project-drawer-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--hairline); background: var(--white); font-weight: 650; }
+  .project-editor .project-scrim { position: fixed; inset: 0; z-index: 55; background: rgb(13 14 16 / .35); }
+  .project-editor .visual-inspector-heading { top: 57px; }
+}
