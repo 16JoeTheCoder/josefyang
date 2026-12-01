@@ -830,7 +830,15 @@ async function uploadMedia(ctx: Ctx) {
   const transparent = form.get("transparent") === "1";
   const existing = await db().prepare("SELECT m.*, (SELECT COUNT(*) FROM media_usage u WHERE u.media_id = m.id) AS uses FROM media m WHERE key_prefix = ? OR original_key = ? LIMIT 1")
     .bind(key, `${key}/orig.${ext}`).first<MediaRow>();
-  if (existing) return json(mediaOut(existing), 200);
+  if (existing) {
+    // Same bytes as a row still pending under an import lease: a second claimant (another import or a plain upload)
+    // makes it an ordinary private upload, so canceling the first import can't delete a file the second one uses (D46).
+    if (existing.lease_until != null) {
+      await db().prepare("UPDATE media SET lease_until = NULL WHERE id = ? AND lease_until IS NOT NULL").bind(existing.id).run();
+      existing.lease_until = null;
+    }
+    return json(mediaOut(existing), 200);
+  }
   const widths = variants.map((x) => x.w).sort((a, b) => a - b);
   await Promise.all([
     env.MEDIA.put(`${key}/orig.${ext}`, buf, { httpMetadata: { contentType: type } }),
@@ -1202,7 +1210,7 @@ const BOOT_PARTS: Record<string, () => Promise<unknown>> = {
 async function bootstrap(ctx: Ctx) {
   await releaseNow(ctx);
   const asked = ctx.url.searchParams.get("parts");
-  const names = asked ? asked.split(",").filter((p) => p in BOOT_PARTS) : Object.keys(BOOT_PARTS);
+  const names = asked ? [...new Set(asked.split(","))].filter((p) => Object.hasOwn(BOOT_PARTS, p)) : Object.keys(BOOT_PARTS);
   const values = await Promise.all(names.map((n) => BOOT_PARTS[n]!()));
   return json(Object.fromEntries(names.map((n, i) => [n, values[i]])));
 }

@@ -22,7 +22,7 @@ export const FIXED_PAGES: { id: "home" | "projects" | "failures" | "devlog" | "a
 ];
 
 export interface SitemapUrl { loc: string; lastmod?: string }
-const iso = (t: number | string | null | undefined) => { if (t === null || t === undefined) return undefined; const d = new Date(t); return Number.isNaN(+d) ? undefined : d.toISOString().slice(0, 10); };
+const iso = (t: number | string | null | undefined) => { if (!t) return undefined; const d = new Date(t); return Number.isNaN(+d) ? undefined : d.toISOString().slice(0, 10); };
 
 /** Live canonical URLs for one host. Old slugs (aliases), drafts, Trash, future posts and previews are never listed. */
 export async function sitemapUrls(db: D1Database, o: { origin: string; gameHost?: string; onGameHost: boolean; now?: number }): Promise<SitemapUrl[]> {

@@ -256,7 +256,7 @@ export async function replaceUses(db: D1Database, oldId: string, withId: string,
       if (expected !== undefined && row.updated_at !== expected) { r("conflict", "It changed after you reviewed it. Nothing was replaced here; review again."); continue; }
       let value: unknown = parse(row.draft_json, {});
       let hits = 0;
-      for (const u of list) { const res = atPath(value, u.field_path.replace(new RegExp(`^${id}\\.`), ""), swap); value = res.doc; if (res.hit) hits++; }
+      for (const u of list) { const res = atPath(value, (u.field_path.startsWith(id + ".") ? u.field_path.slice(id.length + 1) : u.field_path), swap); value = res.doc; if (res.hit) hits++; }
       if (!hits) { r("skipped", "The file is no longer at that spot in the draft."); continue; }
       const t = Math.max(t0, row.updated_at + 1);
       const g: Guard = { table: "settings", col: "key", id, token };

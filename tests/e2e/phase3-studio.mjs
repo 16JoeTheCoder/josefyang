@@ -34,9 +34,9 @@ function png() {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
 }
 const WEBP = fs.readFileSync(ROOT + "public/granite.webp");
-async function upload(lease) {
+async function upload(lease, bytes = png()) {
   const fd = new FormData();
-  fd.append("original", new Blob([png()], { type: "image/png" }), `p3-${RUN}.png`);
+  fd.append("original", new Blob([bytes], { type: "image/png" }), `p3-${RUN}.png`);
   fd.append("w480", new Blob([WEBP], { type: "image/webp" }), "t.webp");
   fd.append("width", "2"); fd.append("height", "2");
   if (lease) fd.append("lease", lease);
@@ -127,6 +127,15 @@ try {
   check("cancel deletes the uncommitted upload", cancel.status === 200 && cancel.json.deleted === 1 && cancel.json.total === 0, J(cancel));
   const gone = await call("GET", `/preview/media/${l1.key}/${l1.original}`);
   check("canceled upload is no longer served", gone.status === 404, gone.status);
+
+  /* the same bytes claimed by two imports: canceling the first keeps the file for the second (D46) */
+  const same = png();
+  const la = `lease-${RUN}-a`, lb = `lease-${RUN}-b`;
+  const ua = await upload(la, same);
+  const ub = await upload(lb, same);
+  await api("DELETE", `/media/leases/${la}`);
+  const still = await call("GET", `/preview/media/${ub.key}/${ub.original}`);
+  check("canceling one import keeps a file another upload also claimed", ua.id === ub.id && still.status === 200, `${ua.id} ${ub.id} ${still.status}`);
 
   /* section import with a lease: insert, replace, stale */
   const lease2 = `lease-${RUN}-commit`;
