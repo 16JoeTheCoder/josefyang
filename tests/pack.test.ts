@@ -102,6 +102,25 @@ describe("resolveRefs", () => {
   });
 });
 
+describe("full project round trip (real modules)", () => {
+  it("docFromPack then packFromDoc then docFromPack keeps sections, ids and content for the Chronos pack", async () => {
+    const { readFileSync } = await import("node:fs");
+    const raw = JSON.parse(readFileSync(new URL("../packs/chronos/project.json", import.meta.url), "utf8"));
+    const p = packSchema.parse(raw);
+    const upload = (file: string) => ({ mediaId: `id-${file}`, key: `m/${file.replace(/\W/g, "")}`, original: `orig.${file.split(".").pop()}`, widths: file.endsWith(".mp4") ? undefined : [480, 960], w: 100, h: 50, transparent: false });
+    const map = Object.fromEntries(listFileRefs(p).map((r) => [r.file, upload(r.file)]));
+    const doc = docFromPack(p, map);
+    expect(doc.problems).toEqual([]);
+    const again = packFromDoc(doc);
+    expect(again.project.sections.map((s) => s.moduleId)).toEqual(p.sections.map((s) => s.moduleId));
+    expect(listFileRefs(again.project).length).toBe(listFileRefs(p).length);
+    const doc2 = docFromPack(packSchema.parse(again.project), Object.fromEntries(again.files.map((f) => [f.name, upload(f.name)])));
+    expect(doc2.problems).toEqual([]);
+    expect(doc2.sections.map((s) => s.sectionId)).toEqual(doc.sections.map((s) => s.sectionId));
+    expect(doc2.sections.map((s) => (s.content as Record<string, unknown>).heading ?? null)).toEqual(doc.sections.map((s) => (s.content as Record<string, unknown>).heading ?? null));
+  });
+});
+
 describe("export round trip", () => {
   it("packFromDoc then resolveRefs gives back the same media", () => {
     const map = { "media/h.webp": up("h") };
