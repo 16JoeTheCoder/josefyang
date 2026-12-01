@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { walk, withDefaults, type Fields, type ImageValue, type ListField, type Slot, type TextValue } from "../core/fields";
 import type { PageId, Section } from "../core/module";
 import { getModule, modules } from "../core/registry";
-import { api, isApiError } from "./api";
+import { api } from "./api";
 import { useAutosave, type Problem } from "./autosave";
 import { emptyValue, FieldControl, FieldsForm } from "./Fields";
+import { ReleaseReview, confirmRelease } from "./ReleaseReview";
 import { Preview, StatusBar, Versions, setAtPath, type LiveSend, type PanelSection, type PickMsg } from "./parts";
 import { useAdmin } from "./state";
 import "./visual-workspace.css";
@@ -260,64 +261,101 @@ export function FieldInspector({ title, fields, content, focus, onPick, onChange
   </>;
 }
 
-/** Structural edits are grouped in the section outline, away from individual properties. */
-export function SectionLayers({ sections, page = "build", onChange, onSelect }: {
+/** Structural edits are grouped in the section outline. Section ids never change; copies get `<moduleId>-N`. */
+export function SectionLayers({ sections, page = "build", selectedId = null, onChange, onSelect }: {
   sections: Section[];
   page?: string;
+  selectedId?: string | null;
   onChange: (sections: Section[]) => void;
   onSelect: (id: string) => void;
 }) {
   const [addId, setAddId] = useState("");
   const [remove, setRemove] = useState<string | null>(null);
+  const [live, setLive] = useState("");
+  const list = useRef<HTMLOListElement>(null);
+  const refocus = useRef<string | null>(null);
   const kind = PAGE_KIND[page] ?? "build";
+  const canCopy = kind === "build";
   const available = Object.values(modules).filter((m) => m.pages.includes(kind)).sort((a, b) => a.name.localeCompare(b.name));
+  const nameOf = (s: Section) => getModule(s.moduleId)?.name ?? s.moduleId;
+  const freshId = (moduleId: string, always = false) => {
+    let id = always ? `${moduleId}-2` : moduleId;
+    for (let i = 3; sections.some((section) => section.sectionId === id); i++) id = moduleId + "-" + i;
+    return id;
+  };
+  useEffect(() => {
+    if (!refocus.current) return;
+    list.current?.querySelector<HTMLElement>(`[data-layer="${CSS.escape(refocus.current)}"] .visual-layer-name`)?.focus();
+    refocus.current = null;
+  }, [sections]);
   const move = (i: number, to: number) => {
+    if (to < 0 || to >= sections.length) return;
     const next = [...sections];
     const [section] = next.splice(i, 1);
     next.splice(to, 0, section!);
+    refocus.current = section!.sectionId;
+    setLive(`${nameOf(section!)} moved to position ${to + 1} of ${sections.length}.`);
     onChange(next);
   };
+  const at = selectedId ? sections.findIndex((s) => s.sectionId === selectedId) : -1;
   function add() {
     const m = getModule(addId);
     if (!m) return;
-    let id = m.id;
-    for (let i = 2; sections.some((section) => section.sectionId === id); i++) id = m.id + "-" + i;
-    onChange([...sections, { sectionId: id, moduleId: m.id, moduleVersion: m.version, content: structuredClone(m.defaults) }]);
+    const id = freshId(m.id);
+    const next = [...sections];
+    next.splice(at >= 0 ? at + 1 : sections.length, 0, { sectionId: id, moduleId: m.id, moduleVersion: m.version, content: structuredClone(m.defaults) });
+    onChange(next);
     setAddId("");
+    setLive(`${m.name} added.`);
     onSelect(id);
   }
+  function duplicate(i: number) {
+    const src = sections[i]!;
+    const id = freshId(src.moduleId, true);
+    const next = [...sections];
+    next.splice(i + 1, 0, { ...structuredClone(src), sectionId: id });
+    onChange(next);
+    setLive(`${nameOf(src)} duplicated.`);
+    onSelect(id);
+  }
+  const onKey = (i: number) => (e: KeyboardEvent) => {
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    move(i, i + (e.key === "ArrowUp" ? -1 : 1));
+  };
 
   return <div class="visual-layer-list">
-    <ol>
-      {sections.map((section, i) => <li class="visual-layer" key={section.sectionId}>
-        <button type="button" class="visual-layer-name" onClick={() => onSelect(section.sectionId)}>
-          <strong>{getModule(section.moduleId)?.name ?? section.moduleId}</strong>
+    <p class="muted small">Alt + Arrow Up or Down moves the focused section.</p>
+    <ol ref={list}>
+      {sections.map((section, i) => <li class={`visual-layer ${selectedId === section.sectionId ? "is-selected" : ""}`} key={section.sectionId} data-layer={section.sectionId}>
+        <button type="button" class="visual-layer-name" aria-current={selectedId === section.sectionId ? "true" : undefined} onKeyDown={onKey(i)} onClick={() => onSelect(section.sectionId)}>
+          <strong>{i + 1}. {nameOf(section)}</strong>
           {section.hidden && <span class="muted small">Hidden</span>}
         </button>
-        <details>
-          <summary>Section options</summary>
-          <div class="visual-collection-actions">
-            <button type="button" class="mini" disabled={i === 0} onClick={() => move(i, i - 1)}>Move up</button>
-            <button type="button" class="mini" disabled={i === sections.length - 1} onClick={() => move(i, i + 1)}>Move down</button>
-            <button type="button" class="mini" onClick={() => onChange(sections.map((item) => item === section ? { ...item, hidden: !item.hidden } : item))}>{section.hidden ? "Show" : "Hide"}</button>
-            <button type="button" class="mini danger" onClick={() => {
-              if (remove !== section.sectionId) { setRemove(section.sectionId); return; }
-              onChange(sections.filter((item) => item !== section));
-              setRemove(null);
-            }}>{remove === section.sectionId ? "Confirm removal" : "Remove"}</button>
-            {remove === section.sectionId && <button type="button" class="mini" onClick={() => setRemove(null)}>Cancel</button>}
-          </div>
-        </details>
+        <div class="visual-collection-actions">
+          <button type="button" class="mini" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move ${nameOf(section)} up`}>Up</button>
+          <button type="button" class="mini" disabled={i === sections.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move ${nameOf(section)} down`}>Down</button>
+          {canCopy && <button type="button" class="mini" disabled={sections.length >= 40} onClick={() => duplicate(i)} aria-label={`Duplicate ${nameOf(section)}`}>Duplicate</button>}
+          <button type="button" class="mini" onClick={() => onChange(sections.map((item) => item === section ? { ...item, hidden: !item.hidden } : item))} aria-label={`${section.hidden ? "Show" : "Hide"} ${nameOf(section)}`}>{section.hidden ? "Show" : "Hide"}</button>
+          <button type="button" class="mini danger" aria-label={`${remove === section.sectionId ? "Confirm deleting" : "Delete"} ${nameOf(section)}`} onClick={() => {
+            if (remove !== section.sectionId) { setRemove(section.sectionId); return; }
+            onChange(sections.filter((item) => item !== section));
+            setRemove(null);
+            setLive(`${nameOf(section)} deleted.`);
+          }}>{remove === section.sectionId ? "Confirm delete" : "Delete"}</button>
+          {remove === section.sectionId && <button type="button" class="mini" onClick={() => setRemove(null)}>Cancel</button>}
+        </div>
       </li>)}
     </ol>
+    <p class="sr-only" role="status" aria-live="polite">{live}</p>
     {available.length > 0 && sections.length < 40 && <div class="visual-add-layer">
-      <label><span>Add a section</span>
+      <label><span>Insert a section {at >= 0 ? `after ${nameOf(sections[at]!)}` : "at the end"}</span>
         <select value={addId} onChange={(event) => setAddId((event.currentTarget as HTMLSelectElement).value)}>
           <option value="">Choose a section type</option>
           {available.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select>
       </label>
-      <button type="button" disabled={!addId} onClick={add}>Add section</button>
+      <button type="button" disabled={!addId} onClick={add}>Insert section</button>
     </div>}
   </div>;
 }
@@ -363,7 +401,6 @@ export function PageEditor({ page, onPublished, focusSection, entryPreviewId, on
 }) {
   const { toast } = useAdmin();
   const [reloadKey, setReloadKey] = useState(0);
-  const [publishing, setPublishing] = useState(false);
   const [stale, setStale] = useState("");
   const [dirty, setDirty] = useState(page.dirty);
   const [serverProblems, setServerProblems] = useState<Problem[]>([]);
@@ -417,21 +454,14 @@ export function PageEditor({ page, onPublished, focusSection, entryPreviewId, on
     a.setValue(next);
   }
 
-  async function publish() {
-    setPublishing(true);
-    try {
-      await a.flush();
-      if (a.isDirty()) { toast("Wait for the draft to save before publishing."); return; }
-      setStale("");
-      await api("POST", "pages/" + page.id + "/publish", { updatedAt: a.rev() });
-      setDirty(a.isDirty());
-      setServerProblems([]);
-      toast((PAGE_NAMES[page.id] ?? page.id) + " is live.");
-      onPublished();
-    } catch (e) {
-      if (isApiError(e)) { setServerProblems(e.problems ?? []); toast(e.error); if (e.status === 409) setStale(e.error); }
-      else toast("Could not publish this page.");
-    } finally { setPublishing(false); }
+  const [review, setReview] = useState(false);
+  const publish = () => { setStale(""); setReview(true); };
+  async function released() {
+    setDirty(a.isDirty());
+    setServerProblems([]);
+    toast((PAGE_NAMES[page.id] ?? page.id) + " is live.");
+    setReloadKey((k) => k + 1);
+    onPublished();
   }
 
   async function upgradeLayout() {
@@ -460,7 +490,7 @@ export function PageEditor({ page, onPublished, focusSection, entryPreviewId, on
           title="Adds On my bench after the floor and hides the two older sections in the draft. The live page changes only when you publish.">Use the new Home layout</button>}
         {route && <button type="button" aria-pressed={!editMode} onClick={() => setEditMode((v) => !v)}>{editMode ? "Preview interactions" : "Back to editing"}</button>}
       </div>
-      <StatusBar status={a.status} savedAt={a.savedAt} error={a.error} problems={a.problems.length ? a.problems : serverProblems} onPublish={publish} publishing={publishing} dirty={dirty} stale={stale}
+      <StatusBar status={a.status} savedAt={a.savedAt} error={a.error} problems={a.problems.length ? a.problems : serverProblems} onPublish={publish} publishing={review} dirty={dirty} stale={stale}
         extra={<button type="button" onClick={() => void a.flush().catch(() => { /* The save status shows the error. */ })} disabled={a.status === "saving" || !a.isDirty()}>Save draft</button>} />
     </header>
     <div class="visual-workspace-body">
@@ -473,7 +503,7 @@ export function PageEditor({ page, onPublished, focusSection, entryPreviewId, on
       <aside ref={inspector} class="visual-inspector" aria-label={pane === "properties" ? "Selected properties" : pane === "sections" ? "Page sections" : "Version history"}>
         {pane === "sections" ? <>
           <div class="visual-inspector-heading"><h2>Sections</h2><button type="button" class="mini" onClick={() => setPane("properties")}>Close</button></div>
-          <SectionLayers sections={a.value} page={page.id} onChange={edit} onSelect={(id) => choose(id, null)} />
+          <SectionLayers sections={a.value} page={page.id} selectedId={focus?.sectionId ?? null} onChange={edit} onSelect={(id) => choose(id, null)} />
         </> : pane === "history" ? <>
           <div class="visual-inspector-heading"><h2>History</h2><button type="button" class="mini" onClick={() => setPane("properties")}>Close</button></div>
           <div class="visual-inspector-content"><Versions ownerType="page" ownerId={page.id} beforeRestore={a.flush} onRestored={reload} refreshKey={reloadKey} expanded /></div>
@@ -490,5 +520,6 @@ export function PageEditor({ page, onPublished, focusSection, entryPreviewId, on
         </>}
       </aside>
     </div>
+    {review && <ReleaseReview owner="page" id={page.id} mode="publish" flush={a.flush} onConfirm={confirmRelease("page", page.id)} onDone={released} onClose={() => setReview(false)} />}
   </section>;
 }
