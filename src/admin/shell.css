@@ -1,0 +1,7 @@
+/* Studio shell (Phase 3): eight destinations in the top bar, scrolling sideways before they wrap. */
+.admin-shortcuts { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.admin-shortcuts::-webkit-scrollbar { display: none; }
+.admin-shell > .main { outline: none; }
+.admin .skip-main { position: absolute; left: 8px; top: -60px; z-index: 40; padding: 8px 12px; border-radius: 6px; background: var(--black); color: var(--white); text-decoration: none; }
+.admin .skip-main:focus { top: 8px; }
+.picker-loading { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; gap: 10px; background: color-mix(in srgb, var(--white) 88%, transparent); }

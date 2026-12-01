@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { api, isApiError, type ApiError } from "./api";
 import { useAdmin } from "./state";
+import { formatIn, STUDIO_TZ } from "./time";
 
 export type ScheduleOwner = "build" | "game" | "devlog";
 export interface ScheduleOut {
@@ -14,12 +15,9 @@ export interface ScheduleOut {
 const COLLECTION: Record<ScheduleOwner, string> = { build: "builds", game: "games", devlog: "devlog" };
 const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return "UTC"; } };
 
-/** A time in the schedule's own zone, falling back to the browser zone if the name is not known here. */
+/** A time in the schedule's own zone (Asia/Jakarta when the name is unknown here). */
 export function formatWhen(iso: string, tz?: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(+date)) return iso;
-  const options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short", timeZoneName: "short" };
-  try { return date.toLocaleString([], { ...options, timeZone: tz }); } catch { return date.toLocaleString([], options); }
+  return formatIn(iso, tz || STUDIO_TZ);
 }
 const toLocalInput = (iso: string) => {
   const d = new Date(iso);

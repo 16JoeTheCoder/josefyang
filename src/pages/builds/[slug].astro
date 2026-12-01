@@ -5,6 +5,7 @@ import { views } from "../../core/views/build";
 import RenderSections from "../../core/RenderSections.astro";
 import { BUILD_LAYOUT, loadPageData, sectionsFromModules } from "../../core/db";
 import { resolveAlias } from "../../core/guard";
+import { fallbackSrc, mediaBase } from "../../core/media";
 const { data } = await loadPageData(env.DB, Astro.locals.mode, { buildSlug: Astro.params.slug });
 const build = data.build;
 if (!build) {
@@ -13,8 +14,9 @@ if (!build) {
   if (alias) return Astro.redirect(`/builds/${alias.slug}${Astro.url.search}`, 301);
   return Astro.rewrite("/404");
 }
+const socialImage = build.meta.socialImage?.mediaId ? new URL(fallbackSrc(mediaBase(env.MEDIA_BASE_URL, Astro.locals.mode), build.meta.socialImage), Astro.url).href : undefined;
 const sections = build.sections.length ? build.sections : sectionsFromModules(BUILD_LAYOUT);
 ---
-<Base settings={data.settings} active="projects" title={build.meta.title.value} description={build.meta.summary.value}>
+<Base settings={data.settings} active="projects" title={build.meta.seoTitle?.value?.trim() || build.meta.title.value} description={build.meta.seoDescription?.value?.trim() || build.meta.summary.value} ogImage={socialImage}>
   <RenderSections page={`build:${build.slug}`} sections={sections} data={data} views={views} />
 </Base>

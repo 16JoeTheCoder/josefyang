@@ -4,6 +4,7 @@
  */
 import { handle } from "@astrojs/cloudflare/handler";
 import { backupToR2, cleanupOrphans } from "./core/backup";
+import { releaseLeases } from "./core/media-lib";
 import { purgeAffected } from "./core/purge";
 import { releaseDue } from "./core/schedule";
 
@@ -35,6 +36,10 @@ export default {
   async scheduled(event, env, ctx) {
     if (event.cron === BACKUP_CRON) {
       ctx.waitUntil(backupToR2(env).then((k) => console.log(`[backup] wrote ${k}`)).then(() => cleanupOrphans(env)).then((n) => console.log(`[cleanup] removed ${n} orphan objects`)));
-    } else ctx.waitUntil(releaseScheduled(env));
+    } else {
+      ctx.waitUntil(releaseScheduled(env));
+      // Expired import leases: private, unreferenced uploads of imports that never committed (bounded per tick).
+      ctx.waitUntil(releaseLeases(env, { before: Date.now() }).then((n) => { if (n) console.log(`[leases] removed ${n} uncommitted import uploads`); }).catch((e) => console.error("[leases]", e)));
+    }
   },
 } satisfies ExportedHandler<Env>;

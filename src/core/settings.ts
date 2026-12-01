@@ -54,6 +54,14 @@ const seo = {
   ogImage: f.image("Default social image", "1.91 / 1", ["fill"], "Social image, 1200 × 630"),
 };
 
+/** Search title/description overrides for the fixed pages (empty = the page's usual title and the site description). */
+const PAGE_SEO = ["home", "projects", "failures", "devlog", "about", "games"] as const;
+export type SeoPage = (typeof PAGE_SEO)[number];
+const pageSeo = Object.fromEntries(PAGE_SEO.flatMap((p) => [
+  [`${p}Title`, f.label(`${p[0]!.toUpperCase()}${p.slice(1)}: search title (optional)`, { max: 70, maxLines: 1, optional: true })],
+  [`${p}Description`, f.body(`${p[0]!.toUpperCase()}${p.slice(1)}: search description (optional)`, { max: 200, maxLines: 3, optional: true })],
+])) as Record<`${SeoPage}Title` | `${SeoPage}Description`, ReturnType<typeof f.label>>;
+
 const cv = {
   fileKey: f.url("CV file (upload in Settings)"),
 };
@@ -65,7 +73,7 @@ const devlog = {
   }, 0, 24),
 };
 
-export const settingsFields = { site, contacts, seo, cv, devlog } satisfies Record<string, Fields>;
+export const settingsFields = { site, contacts, seo, pageSeo, cv, devlog } satisfies Record<string, Fields>;
 export type SettingsKey = keyof typeof settingsFields;
 export type SiteSettings = { [K in SettingsKey]: Content<(typeof settingsFields)[K]> };
 
@@ -120,6 +128,7 @@ export const settingsDefaults: SiteSettings = {
     description: t("Josef Yang, student engineer in Jakarta. Hardware and software builds, failures included."),
     ogImage: noImage("fill"),
   },
+  pageSeo: Object.fromEntries(PAGE_SEO.flatMap((p) => [[`${p}Title`, t("")], [`${p}Description`, t("")]])) as SiteSettings["pageSeo"],
   cv: { fileKey: "" },
   devlog: { monthNotes: [{ month: "2026-10", note: t("The month I started building.") }] },
 };

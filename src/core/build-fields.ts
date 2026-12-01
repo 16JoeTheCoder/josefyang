@@ -30,6 +30,9 @@ export const buildFields = {
   whatLearned: f.body("What it taught me", { max: 700, maxLines: 12, multiline: true }),
   failedOn: f.label("Abandoned (e.g. November 2026)", { max: 30, maxLines: 1 }),
   lessonUrl: f.url("Where the lesson went (link)"),
+  seoTitle: f.label("Search title (optional)", { max: 70, maxLines: 1, optional: true }),
+  seoDescription: f.body("Search description (optional)", { max: 200, maxLines: 3, optional: true }),
+  socialImage: f.image("Social image (optional)", "1.91 / 1", ["fill"], "Social image, 1200 × 630"),
 };
 
 export type BuildMeta = Content<typeof buildFields>;
@@ -58,4 +61,7 @@ export const buildMetaDefaults = (title = "[Build name]"): BuildMeta => ({
   whatLearned: t("[What it taught me.]"),
   failedOn: t("[month year]"),
   lessonUrl: "",
+  seoTitle: t(""),
+  seoDescription: t(""),
+  socialImage: noImage("fill"),
 });

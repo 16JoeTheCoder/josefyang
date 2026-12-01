@@ -213,3 +213,39 @@ Approved by Josef in the launch message (local scope only; no commits, pushes, d
 | `POST builds/import` | `{ doc, target: { id, updatedAt } \| null }` | atomic import commit |
 
 ## Done = Phase 2 ACCEPTANCE.md, evidence in Phase-2-Continuation.zip (outside the repo).
+
+# Phase 3 (1 Dec 2026): Studio admin, authoring, archives, media, SEO and analytics
+
+Scope source: Josef's launch message ("read Josef-Yang-Phase-3-Build … that's everything you need to do phase 3"), which START-HERE defines as the approved scope for this handoff. Base: `da7d2f1` (descendant of merged Phase 1/2 `b02c413`, ancestry verified). Contract: `Josef-Yang-Phase-3-Build/` (BUILD-SPEC, ACCEPTANCE, BASELINE-AND-QA, reference/). Lead (Opus) owns migrations, publishing/schedule guards, media custody/leases, shared API contracts, the app shell and integration. Sonnet 5.5 workers own one workspace each (own files + own CSS file); Sonnet reviewers verify at the end. Delivery: session branch + PR for Josef's review (no deploy, no production migration, no account changes) plus `Phase-3-Continuation/` outside the repo.
+
+Baseline receipt (this session): check 189 files 0/0/0, 232/232 tests, build OK (App chunk 687,237 raw). Cold admin (`tests/perf/admin.mjs`, default route): 27 requests, JS 197,188 B Brotli, bootstrap + checklist API. Target: Dashboard cold JS ≤ 118 KB Brotli (−40%), no Tiptap/fflate/full media/full bodies/provider calls.
+
+## P0 · Guardrails (unchanged contracts)
+CAS on `updated_at` + `save_token` (D28), schedule capture (D29), Trash (D30), aliases (D31), game-only canonical (D32), private media by `public_at` (D33), staged catalog order (D34), provider `josefyang-catalog/1`, feed `josefyang-posts/1`. Phase 1 route fixture and Phase 2 fixtures are regression gates. Critical code changes only for a reproduced blocker.
+
+## P1 · Shell, Dashboard, Project workflow, Release Review
+- Destinations: Dashboard (default `#dashboard`), Pages, Projects, Blog / Devlog, Games, Media, SEO, Analytics (+ Settings menu). Every workspace is a dynamic import; the shell holds only nav, toasts, the picker host and a tiny data cache.
+- Data: `GET /api/admin/dashboard` (bounded: counts, work in progress ≤ 8, upcoming schedules ≤ 8, recent edits ≤ 8; title extracts only under `LIMIT`). `GET bootstrap?parts=a,b` returns only the named parts (no `parts` = legacy full payload, kept for old callers/tests). Media is never in the shell; the picker pages `GET media?page=`.
+- Dashboard modules: declarative list, each with its own loading/empty/error/retry; one shared summary request; deep links into workspace filters (`#builds?state=draft`, `#devlog?state=scheduled`, …); times in Asia/Jakarta unless the schedule carries its own zone.
+- Release Review (shared dialog) on Publish and Schedule for Projects, Posts, Games, Pages: flush, then `GET review/:owner/:id` → saved revision, blocking problems, destinations by host, current live/scheduled state, planned local time. Confirm sends that exact revision to the existing guarded endpoint; a newer save in another tab → 409, nothing live or scheduled changes, editor buffer kept.
+- Projects: list filters/selection in the URL, right inspector (wide) / drawer (narrow) with focus return, explicit Select vs Preview mode, desktop/mobile preview width, typed section insert / duplicate / move / delete on stable section IDs, duplicate project as new draft.
+
+## P2 · Blog / Devlog and Games workspaces
+- Blog: one workspace, URL filters (state draft/scheduled/published/trash, type, category, tag, project, game, site, q), summary rows, Trash view, links to the Devlog page and entry layouts, slash/plus block menu, block duplicate and keyboard move, duplicate post, Release Review. Tiptap loads only in the editor.
+- Games: one workspace: Catalog (list + staged order + Publish order), Journey (Pages editor for `/games`), Player catalog copy (hub settings), per-game editor with explicit Draft/Preview/Live/Schedule destinations, associated posts, Featured/Priority/Order; old `#game/<id>` and `#gamehub` links keep working.
+
+## P3 · Archives (one shared validator, one worker)
+- `josefyang-project/1` unchanged; new `josefyang-section/1` (`section.json` + `media/`). Shared limits and checks (compressed ≤ 90 MB, actual unpacked ≤ 80 MB, ≤ 60 files, image ≤ 20 MiB, video ≤ 25 MB, magic bytes, no executables/HTML/JS) used by a Web Worker, the CLI (Vite-bundled from the same TS) and tests.
+- Section import commit touches only the inserted/replaced stable section of the draft, against the reviewed revision.
+- Import uploads carry a lease (migration 0010): commit clears it, cancel deletes unreferenced private rows of that lease, cron sweeps expired leases; a lost commit response is reconciled before retry.
+
+## P4 · Media Library and replacement
+Paginated search (name/alt, image/video), lazy thumbnails, uses grouped live/draft/scheduled/revision/Trash, paginated picker. Replacement guarded per record (CAS), drafts only, per-use alt/crop kept, schedules and versions untouched, per-record results; one-use first, then selected uses.
+
+## P5 · SEO and Analytics
+Effective title/description/canonical/social image/indexable + local issues for Pages, Projects, Posts, Games from published data; overrides (build meta SEO fields, page overrides in settings, existing post/game fields). `/sitemap.xml` per host (live canonicals only) and `/robots.txt`. Analytics: honest Cloudflare and Search Console links per host; native metrics unconfigured.
+
+## Optional (first to drop)
+Evidence case study template; Dashboard show/hide preference.
+
+## Done = Phase 3 ACCEPTANCE (PASS/FAIL/BLOCKED with evidence) + regression + continuation folder.

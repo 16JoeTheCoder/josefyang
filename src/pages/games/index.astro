@@ -9,6 +9,6 @@ import { SITE_URL } from "../../core/posts";
 const { data, sections } = await loadPageData(env.DB, Astro.locals.mode, "games");
 const siteUrl = (env.SITE_URL || SITE_URL).replace(/\/$/, "");
 ---
-<Base settings={data.settings} active="games" title={data.settings.site.navGames.value} canonical={`${siteUrl}/games`}>
+<Base settings={data.settings} pageKey="games" active="games" title={data.settings.site.navGames.value} canonical={`${siteUrl}/games`}>
   <RenderSections page="games" sections={sections} data={data} views={views} />
 </Base>

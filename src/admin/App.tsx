@@ -1,60 +1,125 @@
-/** Studio navigation and hash routes for the admin workspaces. */
+/**
+ * Studio shell (Phase 3): top navigation, hash routing, toasts and the media picker host. It loads no content:
+ * every workspace is a dynamic import that fetches only what it shows (Dashboard: one bounded summary). Tiptap,
+ * archive code, the media catalog and editors stay off the cold Dashboard.
+ */
+import type { FunctionComponent } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
-import { Checklist, loadChecklist, type CheckItem } from "./Checklist";
-import { BuildEditor, BuildsList, HomePlacement, type BuildRec, type TemplateRow } from "./Builds";
-import { DevlogEditor, DevlogList, type Entry } from "./Devlog";
-import { GamesAdmin } from "./Games";
-import { Library, Picker } from "./Library";
-import { Health, Milestones, Settings, Templates, type MilestoneRow } from "./Misc";
-import { PageEditor, type PageRec } from "./PageEditor";
-import { Ctx, type MediaItem } from "./state";
+import type { CheckItem } from "./Checklist";
+import { parseRoute, workspaceOf, type Route, type Workspace } from "./router";
+import { Ctx, useAdmin, type MediaItem } from "./state";
 import "./admin.css";
+import "./shell.css";
 
-interface Boot {
-  pages: PageRec[]; builds: BuildRec[]; settings: Record<string, { value: unknown; updatedAt: number; dirty: boolean }>;
-  devlog: Entry[]; milestones: MilestoneRow[]; templates: TemplateRow[]; media: MediaItem[];
+export interface WsProps {
+  route: Route;
+  go: (to: string) => void;
+  toast: (m: string) => void;
+  checks: CheckItem[] | null | "error";
+  refreshChecks: () => void;
 }
+type Loader = () => Promise<{ default: FunctionComponent<WsProps> }>;
 
-const hashRoute = () => location.hash.slice(1) || "page/home";
+const LOADERS: Record<Workspace, Loader> = {
+  dashboard: () => import("./ws/DashboardWs"),
+  pages: () => import("./ws/Pages"),
+  projects: () => import("./ws/Projects"),
+  blog: () => import("./ws/Blog"),
+  games: () => import("./ws/GamesWs"),
+  media: () => import("./ws/Media"),
+  seo: () => import("./ws/Seo"),
+  analytics: () => import("./ws/Analytics"),
+  settings: () => import("./ws/SettingsWs"),
+};
 
-const NAV_GROUPS: { title: string; items: [string, string][] }[] = [
-  { title: "Site pages", items: [["page/home", "Home"], ["page/projects", "Projects"], ["page/failures", "Failures"], ["page/devlog", "Devlog page"], ["page/entry", "Devlog entry layout"], ["page/about", "About"], ["page/games", "Games journey"], ["milestones", "About timeline"]] },
-  { title: "Projects", items: [["builds", "Builds"], ["placement", "Home placement"], ["templates", "Templates"]] },
-  { title: "Writing", items: [["devlog", "Blog"]] },
-  { title: "Games", items: [["games", "Games"], ["gamehub", "Game hub text"]] },
-  { title: "Library & settings", items: [["media", "Media"], ["settings", "Settings"], ["health", "Analytics and health"]] },
+const PRIMARY: { ws: Workspace; to: string; label: string }[] = [
+  { ws: "dashboard", to: "dashboard", label: "Dashboard" },
+  { ws: "pages", to: "page/home", label: "Pages" },
+  { ws: "projects", to: "builds", label: "Projects" },
+  { ws: "blog", to: "devlog", label: "Blog / Devlog" },
+  { ws: "games", to: "games", label: "Games" },
+  { ws: "media", to: "media", label: "Media" },
+  { ws: "seo", to: "seo", label: "SEO" },
+  { ws: "analytics", to: "analytics", label: "Analytics" },
 ];
 
-export default function App() {
-  const [boot, setBoot] = useState<Boot | null>(null);
+const MORE: { title: string; items: [string, string][] }[] = [
+  { title: "Pages", items: [["page/home", "Home"], ["page/projects", "Projects page"], ["page/failures", "Failures"], ["page/devlog", "Devlog archive"], ["page/entry", "Devlog entry layout"], ["page/about", "About"], ["page/games", "Games journey"], ["milestones", "About timeline"]] },
+  { title: "Projects", items: [["builds", "All projects"], ["placement", "Home placement"], ["templates", "Templates"]] },
+  { title: "Games", items: [["games", "Catalog"], ["journey", "Main Games journey"], ["gamehub", "Player catalog copy"]] },
+  { title: "Site", items: [["settings", "Settings"], ["checklist", "Publish checklist"], ["health", "Health"]] },
+];
+
+const hashRoute = () => location.hash.slice(1) || "dashboard";
+
+/** Loads a workspace chunk on demand; keeps the last one on screen while the next loads. */
+function useWorkspace(ws: Workspace) {
+  const [mod, setMod] = useState<{ ws: Workspace; C: FunctionComponent<WsProps> } | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setError("");
+    LOADERS[ws]().then((m) => { if (live) setMod({ ws, C: m.default }); }, () => { if (live) setError("This workspace could not load. Check the connection and try again."); });
+    return () => { live = false; };
+  }, [ws, attempt]);
+  return { mod: mod?.ws === ws ? mod : null, stale: mod, error, retry: () => setAttempt((n) => n + 1) };
+}
+
+/** The picker host: loads the Library chunk and the media list only when a picker opens. */
+function PickerHost({ kind, onClose }: { kind: "image" | "video"; onClose: (m: MediaItem | null) => void }) {
+  const [Picker, setPicker] = useState<FunctionComponent<{ onClose: (m: MediaItem | null) => void; kind?: "image" | "video" }> | null>(null);
+  const [media, setMedia] = useState<MediaItem[] | null>(null);
   const [err, setErr] = useState("");
+  const load = useCallback(() => {
+    setErr("");
+    void import("./Library").then((m) => setPicker(() => m.Picker), () => setErr("The picker could not load."));
+    void api<MediaItem[]>("GET", "media").then(setMedia, () => setErr("Could not load the media library."));
+  }, []);
+  useEffect(load, [load]);
+  const outer = useAdmin();
+  if (err) return <div class="picker-loading" role="alert"><p>{err}</p><button type="button" onClick={load}>Try again</button> <button type="button" onClick={() => onClose(null)}>Close</button></div>;
+  if (!Picker || !media) return <div class="picker-loading" role="status">Loading media…</div>;
+  return <Ctx.Provider value={{ ...outer, media, refreshMedia: async () => { setMedia(await api<MediaItem[]>("GET", "media")); } }}><Picker kind={kind} onClose={onClose} /></Ctx.Provider>;
+}
+function makeCtx(toast: (m: string) => void, pickMedia: (o?: { kind?: "image" | "video" }) => Promise<MediaItem | null>) {
+  return {
+    media: [] as MediaItem[],
+    refreshMedia: async () => { window.dispatchEvent(new Event("jy-media-changed")); },
+    pickMedia, toast,
+  };
+}
+
+export default function App() {
   const [route, setRoute] = useState(hashRoute);
   const activeRoute = useRef(route);
   const [picker, setPicker] = useState<null | { done: (m: MediaItem | null) => void; kind: "image" | "video" }>(null);
-  const [toasts, setToasts] = useState<string[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const [navOpen, setNavOpen] = useState(false);
   const navigationPending = useRef(false);
   const navButton = useRef<HTMLButtonElement>(null);
-  const [checks, setChecks] = useState<CheckItem[] | null>(null);
-  const refreshChecks = useCallback(async () => { const items = await loadChecklist(); if (items) setChecks(items); }, []);
+  const [checks, setChecks] = useState<CheckItem[] | null | "error">(null);
+  const refreshChecks = useCallback(async () => {
+    setChecks(null);
+    try { setChecks((await api<{ items: CheckItem[] }>("GET", "checklist")).items); } catch { setChecks("error"); }
+  }, []);
+  useEffect(() => { void refreshChecks(); }, [refreshChecks]);
 
-  const load = useCallback(async () => {
-    void refreshChecks();
-    try { setBoot(await api<Boot>("GET", "bootstrap")); } catch (e) { setErr((e as { error?: string }).error ?? "Could not load the admin"); }
-  }, [refreshChecks]);
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => setNavOpen(false), [route]);
-
-  const toast = useCallback((m: string) => { setToasts((t) => [...t.slice(-2), m]); setTimeout(() => setToasts((t) => t.slice(1)), 5000); }, []);
-  const refreshMedia = useCallback(async () => { const media = await api<MediaItem[]>("GET", "media"); setBoot((b) => (b ? { ...b, media } : b)); }, []);
-  const pickMedia = useCallback((opts?: { kind?: "image" | "video" }) => new Promise<MediaItem | null>((resolve) => setPicker({ kind: opts?.kind ?? "image", done: (m: MediaItem | null) => { setPicker(null); resolve(m); } })), []);
+  const toast = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t.slice(-2), { id, text }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
+  }, []);
+  const pickMedia = useCallback((opts?: { kind?: "image" | "video" }) => new Promise<MediaItem | null>((resolve) => setPicker({ kind: opts?.kind ?? "image", done: (m) => { setPicker(null); resolve(m); } })), []);
+  const ctx = useRef(makeCtx(toast, pickMedia)).current;
 
   const go = useCallback(async (next: string, fromHistory = false) => {
     if (navigationPending.current) return;
     if (next === activeRoute.current) { setNavOpen(false); return; }
     navigationPending.current = true;
     try {
+      // Editors flush pending saves before the route changes; a failed save keeps you where you are.
       const waits: Promise<void>[] = [];
       window.dispatchEvent(new CustomEvent("jy-before-admin-route", { detail: { waitUntil: (task: Promise<void>) => waits.push(task) } }));
       await Promise.all(waits);
@@ -69,78 +134,63 @@ export default function App() {
       navigationPending.current = false;
     }
   }, [toast]);
+  const goNow = useCallback((to: string) => void go(to), [go]);
   useEffect(() => {
-    const onHashChange = () => { void go(hashRoute(), true); };
+    const onHashChange = () => { const next = hashRoute(); if (next !== activeRoute.current) void go(next, true); };
+    // A workspace that rewrites its own filters in the URL (replaceState) tells the shell, so links to the bare list still navigate.
+    const onReplaced = (e: Event) => { activeRoute.current = (e as CustomEvent<string>).detail; };
     window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
+    window.addEventListener("jy-route-replaced", onReplaced);
+    return () => { window.removeEventListener("hashchange", onHashChange); window.removeEventListener("jy-route-replaced", onReplaced); };
   }, [go]);
   useEffect(() => {
     if (!navOpen) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setNavOpen(false); navButton.current?.focus(); }
-    };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { setNavOpen(false); navButton.current?.focus(); } };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [navOpen]);
-  if (err) return <div class="page-pad"><h1>Admin</h1><p class="warn">{err}</p></div>;
-  if (!boot) return <div class="page-pad"><p>Loading…</p></div>;
 
-  const [routePath = "", query = ""] = route.split("?");
-  const focusSection = new URLSearchParams(query).get("s");
-  const [kind, id] = routePath.split("/");
-  let screen;
-  if (kind === "page") {
-    const page = boot.pages.find((p) => p.id === id);
-    screen = page ? <PageEditor key={page.id} page={page} onPublished={load} focusSection={focusSection} entryPreviewId={boot.devlog[0]?.id} onOpenDevlog={() => void go("devlog")} /> : <p>Unknown page</p>;
-  } else if (kind === "builds") screen = <BuildsList builds={boot.builds} templates={boot.templates} onOpen={(i) => go(`build/${i}`)} onChanged={load} />;
-  else if (kind === "build") {
-    const b = boot.builds.find((x) => x.id === id);
-    screen = b ? <BuildEditor key={b.id} build={b} onBack={() => go("builds")} onChanged={load} focusSection={focusSection} /> : <p class="page-pad">Build not found</p>;
-  } else if (kind === "placement") screen = <HomePlacement builds={boot.builds} onOpen={(i) => go(`build/${i}`)} onChanged={load} />;
-  else if (kind === "devlog") screen = <DevlogList entries={boot.devlog} builds={boot.builds} onOpen={(i) => go(`entry/${i}`)} onChanged={load} />;
-  else if (kind === "entry") {
-    const e = boot.devlog.find((x) => x.id === id);
-    screen = e ? <DevlogEditor key={e.id} entry={e} builds={boot.builds} onBack={() => go("devlog")} onChanged={load} /> : <p class="page-pad">Entry not found</p>;
-  } else if (kind === "games" || kind === "game" || kind === "gamehub") screen = <GamesAdmin kind={kind} id={id} go={go} />;
-  else if (kind === "checklist") screen = <Checklist items={checks} onRefresh={refreshChecks} />;
-  else if (kind === "milestones") screen = <Milestones rows={boot.milestones} onChanged={load} />;
-  else if (kind === "media") screen = <Library />;
-  else if (kind === "templates") screen = <Templates rows={boot.templates} onChanged={load} />;
-  else if (kind === "settings") screen = <Settings data={boot.settings} onChanged={load} />;
-  else screen = <Health />;
+  const r = parseRoute(route);
+  const ws = workspaceOf(r.kind);
+  const { mod, stale, error, retry } = useWorkspace(ws);
+  const Screen = (mod ?? stale)?.C;
+  const checkCount = Array.isArray(checks) ? checks.length : 0;
 
-  const unpublished = boot.pages.filter((p) => p.dirty).length + boot.builds.filter((b) => b.dirty).length;
   return (
-    <Ctx.Provider value={{ media: boot.media, refreshMedia, pickMedia, toast }}>
+    <Ctx.Provider value={ctx}>
       <div class="admin admin-shell">
+        <a class="skip-main" href="#admin-main" onClick={(e) => { e.preventDefault(); document.getElementById("admin-main")?.focus(); }}>Skip to workspace</a>
         <header class="admin-top">
           <a href="/" class="brand"><span class="mark" aria-hidden="true" />Josef Yang<span class="admin-word">Studio</span></a>
-          <button ref={navButton} type="button" class="admin-menu" aria-expanded={navOpen} aria-controls="admin-navigation" onClick={() => setNavOpen(!navOpen)}>Site menu</button>
+          <button ref={navButton} type="button" class="admin-menu" aria-expanded={navOpen} aria-controls="admin-navigation" onClick={() => setNavOpen(!navOpen)}>Menu</button>
           <nav class="admin-shortcuts" aria-label="Workspaces">
-            <a href="#page/home" aria-current={kind === "page" ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go("page/home"); }}>Pages</a>
-            <a href="#builds" aria-current={kind === "builds" || kind === "build" ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go("builds"); }}>Projects</a>
-            <a href="#devlog" aria-current={kind === "devlog" || kind === "entry" ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go("devlog"); }}>Devlog</a>
-            <a href="#media" aria-current={kind === "media" ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go("media"); }}>Media</a>
+            {PRIMARY.map((p) => <a key={p.ws} href={"#" + p.to} aria-current={ws === p.ws ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go(p.to); }}>{p.label}</a>)}
           </nav>
-          <a class="admin-check" href="#checklist" aria-current={kind === "checklist" ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go("checklist"); }}>
-            Publish checklist{checks && checks.length > 0 && <span class="nav-badge" aria-label={checks.length + " to look at"}>{checks.length}</span>}
+          <a class="admin-check" href="#checklist" aria-current={r.kind === "checklist" ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go("checklist"); }}>
+            Checklist{checkCount > 0 && <span class="nav-badge" aria-label={checkCount + " to look at"}>{checkCount}</span>}
           </a>
         </header>
         {navOpen && <>
-          <button type="button" class="admin-menu-scrim" aria-label="Close site menu" onClick={() => { setNavOpen(false); navButton.current?.focus(); }} />
+          <button type="button" class="admin-menu-scrim" aria-label="Close menu" onClick={() => { setNavOpen(false); navButton.current?.focus(); }} />
           <aside class="admin-navigation" id="admin-navigation">
-            <nav aria-label="Site settings and sections">
-              {NAV_GROUPS.map((group) => <section class="nav-group" aria-label={group.title} key={group.title}>
+            <nav aria-label="Studio">
+              <section class="nav-group" aria-label="Workspaces"><h3>Workspaces</h3>
+                <ul>{PRIMARY.map((p) => <li key={p.ws}><a href={"#" + p.to} aria-current={ws === p.ws ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go(p.to); }}>{p.label}</a></li>)}</ul>
+              </section>
+              {MORE.map((group) => <section class="nav-group" aria-label={group.title} key={group.title}>
                 <h3>{group.title}</h3>
-                <ul>{group.items.map(([to, label]) => <li key={to}><a href={"#" + to} aria-current={routePath === to ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go(to); }}>{label}</a></li>)}</ul>
+                <ul>{group.items.map(([to, label]) => <li key={to}><a href={"#" + to} aria-current={r.path === to ? "page" : undefined} onClick={(event) => { event.preventDefault(); void go(to); }}>{label}</a></li>)}</ul>
               </section>)}
             </nav>
-            {unpublished > 0 && <p class="side-note">{unpublished} item{unpublished === 1 ? "" : "s"} with unpublished changes</p>}
           </aside>
         </>}
-        <main class="main">{screen}</main>
-        {picker && <Picker kind={picker.kind} onClose={picker.done} />}
-        <div class="toasts" aria-live="polite">{toasts.map((t) => <p class={`toast ${/could not|failed|fix |too long|offline|error/i.test(t) ? "toast-warn" : ""}`}>{t}</p>)}</div>
+        <main class="main" id="admin-main" tabIndex={-1} aria-busy={!mod && !error}>
+          {error ? <div class="page-pad" role="alert"><p class="warn">{error}</p><button type="button" onClick={retry}>Try again</button></div>
+            : Screen ? <Screen route={r} go={goNow} toast={toast} checks={checks} refreshChecks={() => void refreshChecks()} />
+            : <div class="page-pad"><p class="muted" role="status">Loading…</p></div>}
+        </main>
+        {picker && <PickerHost kind={picker.kind} onClose={picker.done} />}
+        <div class="toasts" aria-live="polite">{toasts.map((t) => <p key={t.id} class={`toast ${/could not|failed|fix |too long|offline|error|changed/i.test(t.text) ? "toast-warn" : ""}`}>{t.text}</p>)}</div>
       </div>
     </Ctx.Provider>
   );

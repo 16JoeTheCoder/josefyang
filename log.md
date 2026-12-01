@@ -52,3 +52,9 @@ Newest at the bottom. Read this first every session.
 - Sonnet verifiers: A (publishing + media over HTTP), B (catalog/consumer + Phase 1 route/freshness replay).
 - Sonnet verifiers hit the 5-hour usage limit mid-run and were resumed after reset. B: route fixture identical to Phase 1, freshness unchanged, catalog/consumer suite 109/109 after fixing 4 test-side assertions. A: 243/247 + cache 12/12; the 4 fails were one bug (/preview/media 404 after the preview rewrite: empty rest param), fixed in src/pages/media/[...key].ts and rechecked. Backup → fresh restore: equal counts, 0 FK violations.
 - Noted (not fixed): a draft can reuse a trashed item's address until publish refuses it; wrangler 4.163 serves cron tests at /cdn-cgi/handler/scheduled, not /__scheduled.
+
+## 2026-12-01 (Phase 3: Studio admin)
+
+- Intake: branch claude/inspiring-feynman-171iqe at da7d2f1; `b02c413` is an ancestor. npm ci, check 189/0, 232/232 tests, build OK. Local `wrangler dev` works here (real sockets; D1/R2 simulated by miniflare).
+- Baseline cold admin: 27 requests, 197,188 B JS (Brotli, local), bootstrap 6,990 B (tests/perf/admin.mjs).
+- Plan written (plan.md "Phase 3"). Lead builds migration 0010, API contracts and the shell first; Sonnet workers then take one workspace each.

@@ -105,7 +105,7 @@ export function Templates({ rows, onChanged }: { rows: TemplateRow[]; onChanged:
 
 /* ---------- settings ---------- */
 
-const SETTING_TITLES: Record<SettingsKey, string> = { contacts: "Contact links", site: "Navigation and footer text", seo: "Search and social defaults", devlog: "Devlog month notes", cv: "CV" };
+const SETTING_TITLES: Record<SettingsKey, string> = { contacts: "Contact links", site: "Navigation and footer text", seo: "Search and social defaults", pageSeo: "Page search titles and descriptions", devlog: "Devlog month notes", cv: "CV" };
 type SettingsData = Record<string, { value: unknown; updatedAt: number; dirty: boolean }>;
 
 function SettingBlock({ k, data, onSaved }: { k: SettingsKey; data: SettingsData[string]; onSaved: (p: Problem[]) => void }) {
