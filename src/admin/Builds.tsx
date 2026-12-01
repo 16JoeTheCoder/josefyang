@@ -28,7 +28,7 @@ function pick(keys: (k: string) => boolean): Fields {
 
 /** The section-import UI is owned by another module; loaded only when asked for and only if this build has it. */
 type ImporterProps = { buildId: string; sections: Section[]; selectedSectionId: string | null; getRev: () => number; flush: () => Promise<void>; onImported: (r: { updatedAt: number; sectionId: string }) => void };
-const importers = import.meta.glob<{ SectionImport: FunctionComponent<ImporterProps> }>("./SectionPack.tsx");
+const importers = import.meta.glob<{ SectionImport: FunctionComponent<ImporterProps>; exportSection: (section: Section, slug?: string) => Promise<void> }>("./SectionPack.tsx");
 
 function useNarrow(max = 900) {
   const query = `(max-width: ${max}px)`;
@@ -244,6 +244,12 @@ export function BuildEditor({ build, onBack, onChanged, focusSection, focusField
                 onImported={(r) => void refresh().then(() => { choose(r.sectionId, null, true); toast("Section imported."); })} />
               : <button type="button" disabled={busy} onClick={() => void loadImporter()}>Import a section (.zip)</button>}
             {importNote && <p class="muted small" role="status">{importNote}</p>}
+            <button type="button" disabled={busy || !doc.sections.some((s) => s.sectionId === sectionSelected)} onClick={() => void (async () => {
+              const sec = current.current.sections.find((s) => s.sectionId === sectionSelected);
+              const mod = await importers["./SectionPack.tsx"]?.().catch(() => null);
+              if (!sec || !mod) { toast("Select a section first."); return; }
+              try { await a.flush(); await mod.exportSection(sec, current.current.slug); } catch { toast("Could not export the section."); }
+            })()}>Export selected section (.zip)</button>
             <button type="button" disabled={busy} onClick={() => void run(async () => setUpgrade(await api("POST", path + "/upgrade", { apply: false })))}>Check template update</button>
             {upgrade && <div class="notice">
               <p>{upgrade.from === upgrade.to ? "Project uses the latest template." : `Template update v${upgrade.from} to v${upgrade.to}`}</p>
