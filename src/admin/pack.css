@@ -1,0 +1,19 @@
+/* ZIP import dialogs (project and section). Tokens come from admin.css. */
+.pack-progress { display: grid; gap: 6px; width: 100%; max-width: 560px; }
+.pack-bar { height: 6px; border-radius: 999px; background: var(--tile); border: 1px solid var(--hairline); overflow: hidden; }
+.pack-bar > span { display: block; height: 100%; background: var(--sun); transition: width .2s linear; }
+@media (prefers-reduced-motion: reduce) { .pack-bar > span { transition: none; } }
+.pack-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: .875rem; }
+.pack-facts dt { color: var(--muted); }
+.pack-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pack-choice { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; width: 100%; max-width: 560px; }
+.pack-choice legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.pack-choice label { display: flex; gap: 8px; align-items: center; min-height: 32px; }
+.pack-choice select { max-width: 100%; }
+.pack-note { color: var(--muted); font-size: .85rem; margin: 0; }
+.pack-result { width: 100%; max-width: 560px; }
+.pack-section { margin-top: 24px; }
+@media (max-width: 640px) { .pack-facts { grid-template-columns: 1fr; } .pack-facts dd { margin-bottom: 6px; } }
+.admin .pack-choice input[type="radio"] { width: 18px; height: 18px; min-height: 0; padding: 0; flex: none; margin: 0; }
+.admin .pack-choice label { flex-wrap: wrap; }
+.admin .pack-choice select { width: 100%; }
