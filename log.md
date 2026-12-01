@@ -58,3 +58,6 @@ Newest at the bottom. Read this first every session.
 - Intake: branch claude/inspiring-feynman-171iqe at da7d2f1; `b02c413` is an ancestor. npm ci, check 189/0, 232/232 tests, build OK. Local `wrangler dev` works here (real sockets; D1/R2 simulated by miniflare).
 - Baseline cold admin: 27 requests, 197,188 B JS (Brotli, local), bootstrap 6,990 B (tests/perf/admin.mjs).
 - Plan written (plan.md "Phase 3"). Lead builds migration 0010, API contracts and the shell first; Sonnet workers then take one workspace each.
+- Foundation committed (3f772a9): migration 0010, dashboard/review/media-library/lease/section-import/duplicate/SEO APIs, shell + Dashboard + Release Review. 240 unit tests.
+- Regression on the foundation build: route fixture matches Phase 1 table; phase2-publishing 247/247; cache subset 12/12. New tests/e2e/phase3-studio.mjs 38/38 (two-tab stale review, schedule kept after autosave, staged privacy, leases, section import, duplicates, guarded replace, sitemap/robots/seo).
+- Six Sonnet workers in worktrees: Projects, Blog, Games, Media, Archives, SEO/Analytics UI. Note: concurrent wrangler dev needs distinct --inspector-port.
