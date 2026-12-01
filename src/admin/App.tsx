@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import type { CheckItem } from "./Checklist";
 import { parseRoute, workspaceOf, type Route, type Workspace } from "./router";
-import { Ctx, useAdmin, type MediaItem } from "./state";
+import { Ctx, type MediaItem } from "./state";
 import "./admin.css";
 import "./shell.css";
 
@@ -67,21 +67,18 @@ function useWorkspace(ws: Workspace) {
   return { mod: mod?.ws === ws ? mod : null, stale: mod, error, retry: () => setAttempt((n) => n + 1) };
 }
 
-/** The picker host: loads the Library chunk and the media list only when a picker opens. */
+/** The picker host: loads the Library chunk only when a picker opens (the picker pages the library itself). */
 function PickerHost({ kind, onClose }: { kind: "image" | "video"; onClose: (m: MediaItem | null) => void }) {
   const [Picker, setPicker] = useState<FunctionComponent<{ onClose: (m: MediaItem | null) => void; kind?: "image" | "video" }> | null>(null);
-  const [media, setMedia] = useState<MediaItem[] | null>(null);
   const [err, setErr] = useState("");
   const load = useCallback(() => {
     setErr("");
     void import("./Library").then((m) => setPicker(() => m.Picker), () => setErr("The picker could not load."));
-    void api<MediaItem[]>("GET", "media").then(setMedia, () => setErr("Could not load the media library."));
   }, []);
   useEffect(load, [load]);
-  const outer = useAdmin();
   if (err) return <div class="picker-loading" role="alert"><p>{err}</p><button type="button" onClick={load}>Try again</button> <button type="button" onClick={() => onClose(null)}>Close</button></div>;
-  if (!Picker || !media) return <div class="picker-loading" role="status">Loading media…</div>;
-  return <Ctx.Provider value={{ ...outer, media, refreshMedia: async () => { setMedia(await api<MediaItem[]>("GET", "media")); } }}><Picker kind={kind} onClose={onClose} /></Ctx.Provider>;
+  if (!Picker) return <div class="picker-loading" role="status">Loading media…</div>;
+  return <Picker kind={kind} onClose={onClose} />;
 }
 function makeCtx(toast: (m: string) => void, pickMedia: (o?: { kind?: "image" | "video" }) => Promise<MediaItem | null>) {
   return {
