@@ -34,5 +34,8 @@ export function moduleReference(all: Record<string, ModuleDef<Fields>>): string 
 export function withModuleReference(doc: string, all: Record<string, ModuleDef<Fields>>): string {
   const a = doc.indexOf(PROMPT_START), b = doc.indexOf(PROMPT_END);
   if (a < 0 || b < a) throw new Error("AUTHORING-PROMPT.md is missing the modules markers");
-  return `${doc.slice(0, a)}${PROMPT_START}\n\n${moduleReference(all)}\n\n${doc.slice(b)}`;
+  // Keep the file's own line endings, so a Windows (CRLF) checkout compares equal too.
+  const eol = doc.includes("\r\n") ? "\r\n" : "\n";
+  const ref = `\n\n${moduleReference(all)}\n\n`.replace(/\r?\n/g, eol);
+  return `${doc.slice(0, a)}${PROMPT_START}${ref}${doc.slice(b)}`;
 }

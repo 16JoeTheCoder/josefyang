@@ -211,3 +211,6 @@ What: replaced home parts stay in the repo and are listed in HIDDEN.md; the old 
 
 ### D54. Scenes register through whenBooted
 What: block scripts with their own ScrollTriggers call `whenBooted(fn)` (motion.ts), then everything is sorted and refreshed in page order. Why: a pin created before the pins above it was measured too high, so the Work HUD and the steps counter fired at the wrong scroll.
+
+### D55. LF line endings everywhere
+What: .gitattributes forces LF in every checkout, and withModuleReference keeps the file's own line endings. Why: on Windows Git checked docs out with CRLF, so the authoring-prompt test failed on identical text.
