@@ -25,7 +25,9 @@
     "MEDIA_BASE_URL": "",
     // Hostname of the game hub (docs/GAME-CONTRACT.md). "/" and "/<slug>" on this host serve /games and /games/<slug>;
     // /games* on josefyang.com redirects here. Add it as a Custom Domain on this Worker first. Empty = hub only at /games.
-    "GAME_HOST": "game.josefyang.com"
+    "GAME_HOST": "game.josefyang.com",
+    // "1" = show the labelled sample projects (src/projects/*/project.ts with sample: true). Set "0" once real projects ship.
+    "SHOW_SAMPLES": "1"
   }
   // Secrets (never in this file): CF_ACCESS_AUD, CF_ACCESS_TEAM_DOMAIN, CF_ANALYTICS_TOKEN
 }

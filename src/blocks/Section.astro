@@ -1,0 +1,15 @@
+---
+/**
+ * Section: one viewport-tall scene. `when={false}` renders nothing, so empty content hides itself (auto mode).
+ * `field` asks the home's glyph field for a shape while this section sits mid-screen (src/field/shapes.ts).
+ */
+interface Props { id?: string; when?: unknown; fit?: boolean; class?: string; pin?: string; label?: string; field?: string; fieldBox?: string; fieldHeat?: string; fieldAmp?: number }
+const { id, when = true, fit = true, class: cls, pin, label, field, fieldBox, fieldHeat, fieldAmp } = Astro.props;
+const show = Array.isArray(when) ? when.length > 0 : !!when;
+---
+{show && (
+  <section id={id} class:list={[fit && "sec", cls]} data-pin={pin ? "" : undefined} data-pin-len={pin} aria-label={label}
+    data-field={field} data-field-box={field && fieldBox} data-field-heat={field && fieldHeat} data-field-amp={field && fieldAmp} data-field-label={field && label}>
+    <slot />
+  </section>
+)}

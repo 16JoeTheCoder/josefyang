@@ -1,0 +1,41 @@
+---
+/** Steps: a big sticky step number on the left, rows on the right light up as they pass the middle. */
+interface Props { label: string; title: string; steps: { title: string; text: string }[] }
+const { label, title, steps } = Astro.props;
+---
+<div class="steps wrap" data-m="steps">
+  <div class="steps-side">
+    <p class="label label-fire">{label}</p>
+    <h2 class="h2">{title}</h2>
+    <div class="steps-num" aria-hidden="true"><span data-step-num>01</span></div>
+    <div class="steps-line" aria-hidden="true"><span data-step-fill></span></div>
+  </div>
+  <ol class="steps-list">
+    {steps.map((s, i) => (
+      <li class="step" data-step>
+        <span class="label">{String(i + 1).padStart(2, "0")}</span>
+        <h3 class="h3">{s.title}</h3>
+        <p>{s.text}</p>
+      </li>
+    ))}
+  </ol>
+</div>
+<style>
+  .steps { display: grid; grid-template-columns: 5fr 7fr; gap: var(--gutter); padding-block: 12svh; }
+  .steps-side { position: sticky; top: calc(var(--nav-h) + 24px); align-self: start; display: grid; gap: 20px; height: calc(100svh - var(--nav-h) - 48px); align-content: center; }
+  .steps-num { font: 860 clamp(6rem, 16vw, 14rem)/0.8 var(--font-display); font-stretch: 125%; color: var(--fire); overflow: hidden; font-variant-numeric: tabular-nums; }
+  .steps-num span { display: inline-block; }
+  .steps-line { width: 2px; height: 80px; background: var(--rule); }
+  .steps-line span { display: block; height: 100%; background: var(--fire); transform-origin: 50% 0; transform: scaleY(0); }
+  .steps-list { display: grid; }
+  .step { min-height: 60svh; display: grid; align-content: center; gap: 14px; border-top: 1px solid var(--rule); padding-block: 32px; opacity: 1; }
+  html.motion .step { opacity: 0.28; transition: opacity 0.5s var(--ease-out); }
+  html.motion .step.is-on { opacity: 1; }
+  .step p { color: var(--text-2); max-width: 44ch; font-size: var(--fs-lead); line-height: 1.45; }
+  @media (max-width: 820px) {
+    .steps { grid-template-columns: 1fr; padding-block: 8svh; }
+    .steps-side { position: relative; top: 0; height: auto; }
+    .steps-num, .steps-line { display: none; }
+    .step { min-height: 0; }
+  }
+</style>

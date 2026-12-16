@@ -1,11 +1,47 @@
 ---
+/**
+ * Home (DESIGN.md section map). Built from blocks, not the D1 page layout. Sections with no content hide themselves:
+ * no projects → no Work HUD, no published posts → no Notes. The glyph field (FieldStage) sits behind everything and
+ * each section asks it for a shape with `field`. Hidden blocks (kept, not deleted) are listed in HIDDEN.md.
+ */
 import { env } from "cloudflare:workers";
-import Base from "../layouts/Base.astro";
-import { views } from "../core/views/home";
-import RenderSections from "../core/RenderSections.astro";
+import Dark from "../layouts/Dark.astro";
 import { loadPageData } from "../core/db";
-const { data, sections } = await loadPageData(env.DB, Astro.locals.mode, "home");
+import { listKits, samplesOn } from "../projects";
+import { home as c } from "../content/home";
+import Section from "../blocks/Section.astro";
+import FieldStage from "../blocks/FieldStage.astro";
+import FieldHero from "../blocks/FieldHero.astro";
+import HudWork from "../blocks/HudWork.astro";
+import Statement from "../blocks/Statement.astro";
+import Steps from "../blocks/Steps.astro";
+import Stack from "../blocks/Stack.astro";
+import Facts from "../blocks/Facts.astro";
+import NoteList from "../blocks/NoteList.astro";
+import BigLink from "../blocks/BigLink.astro";
+const { data } = await loadPageData(env.DB, Astro.locals.mode, { sections: [], needs: { devlog: { limit: 3 } } });
+const s = data.settings;
+const projects = listKits(samplesOn(env.SHOW_SAMPLES));
+const notes = data.devlog.map((e) => ({ href: `/devlog/${e.slug}`, title: e.title, excerpt: e.excerpt, date: e.date, minutes: e.readMinutes }));
+const toolUrl = { chronos: s.contacts.chronosUrl, fuse: s.contacts.fuseUrl };
+const tools = c.tools.items.map((t) => ({ ...t, href: toolUrl[t.key] || undefined }));
+const email = s.contacts.email.value;
+const socials = (["github", "instagram", "youtube", "linkedin"] as const).map((k) => ({ href: s.contacts[k], label: s.contacts[`${k}Label`].value })).filter((x) => x.href && x.label);
 ---
-<Base settings={data.settings} pageKey="home" active="home">
-  <RenderSections page="home" sections={sections} data={data} views={views} />
-</Base>
+<Dark settings={s} active="home">
+  <FieldStage />
+  <Section fit={false} label="Intro"><FieldHero {...c.hero} /></Section>
+  <Section id="why" fit={false} label={c.statement.label} field="wave" fieldBox="bottom" fieldHeat="0.8,0.85" fieldAmp={0.8}>
+    <Statement label={c.statement.label} text={c.statement.text} glow={false} />
+  </Section>
+  <Section id="work" when={projects} fit={false} label={c.work.label}>
+    <HudWork label={c.work.label} items={projects} open={c.work.open} more={c.work.more} />
+  </Section>
+  <Section id="process" fit={false} label={c.process.label} field="bars" fieldBox="right" fieldHeat="0.8,0.6" fieldAmp={0.35}><Steps {...c.process} /></Section>
+  <Section id="tools" fit={false} label={c.tools.label} field="grid" fieldBox="bottom" fieldHeat="0.5,0.95" fieldAmp={0.6}><Stack label={c.tools.label} title={c.tools.title} items={tools} open={c.tools.open} glow={false} /></Section>
+  <Section id="facts" label={c.facts.label} field="rings" fieldBox="right" fieldHeat="0.8,0.5" fieldAmp={0.42}><Facts {...c.facts} /></Section>
+  <Section id="notes" when={notes} label={c.notes.label} field="wave" fieldBox="bottom" fieldAmp={0.5}><NoteList label={c.notes.label} title={c.notes.title} items={notes} all={{ href: "/devlog", label: c.notes.all }} /></Section>
+  <Section id="contact" fit={false} when={email} label={c.contact.label} field="radar" fieldBox="right" fieldHeat="0.75,0.5">
+    <BigLink label={c.contact.label} title={c.contact.title} text={c.contact.text} href={`mailto:${email}`} link={email} extra={socials} lamp={false} />
+  </Section>
+</Dark>

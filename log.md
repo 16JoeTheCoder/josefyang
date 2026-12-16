@@ -67,3 +67,18 @@ Newest at the bottom. Read this first every session.
 - 2026-12-01 04:10 UTC: usage limit pause, container restarted; resumed. Browser QA (Sonnet) passed lifecycle for Project, Post and Game through the UI (incl. two-tab stale review in all three). Fixed its findings: SEO filters not re-reading the URL (shell now updates the route on replaceQuery; lists keyed by path so typing keeps focus), sideways page scroll at 390/820 (visually hidden table text escaping scroll containers), Game Destinations not showing a new schedule until reload, 44 px Menu button on phones. Left as low: Blog Back focuses the skip link, Dashboard can list a record in both WIP and Recent, large upload lists push the Media grid down.
 - Code review (Sonnet): no security holes; fixed lease vs dedupe (D46) and small hardening. Suites: catalog 109/109, publishing 247/247, cache 12/12, phase3-studio 41/41, backup-restore OK, auth-403 incl. new routes, pack:check both formats.
 - Closeout: continuation pack built (receipt, cumulative.patch verified forward/reverse against da7d2f1 with identical tree, manifest, evidence). Not deployed.
+
+## 2026-12-16 (phase 1 of the dark rebuild, branch claude/dark-modular-phase1)
+- Self-view: local Playwright download, `agent-browser install` (googlechromelabs 403) and apt (snap stub) failed. `@sparticuz/chromium` + agent-browser works; method in SETUP.md. Hub Playwright and A1 were out of quota.
+- Built: dark token system (src/styles/dark.css, DESIGN.md), motion runtime (src/blocks/motion.ts: GSAP + ScrollTrigger + SplitText + Lenis), 17 blocks, project kits (src/projects/*, PAGE-SPEC.md, _template), 4 labelled sample projects (Monolith has a bespoke scene), new home on the dark layout.
+- Admin Projects is now the Notebook: write-up + pictures, autosave with rev check, device mirror, undo/redo, big-delete guard, history/restore, trash, conflict banner, Export for AI zip. Migration 0011.
+- Screenshot defects fixed: hero lead/meta never revealed above the fold, "Yang" wrapped on phone, empty marquee on phone, log spine stroke, "17" unclear, notebook title clipped, phone toolbar in 3 rows, meta labels drifting in project hero, delete button contrast, notebook list empty when opened by link.
+- Filler: removed dev-placeholders from `db:seed:local`; `scripts/purge-filler.sql` for live D1 waits for Josef's yes.
+- Tests 283 pass, astro check 0 errors, build passes.
+- Next (after Josef approves): about, notes/devlog, project index pages on the dark layout; then SHOW_SAMPLES=0 and deploy.
+
+## 2026-12-16 · Round 2: glyph field home
+- Critique of the old desk hero (screenshots 1-5): sideways scroll fights the wheel and needs an instruction line; the floor is half-committed (coffee and paper only on slide 1, then flat clip-art gears, a toy rover, a turbine on the "Solar" slide); mixed perspectives; name and tagline repeat on every slide; the "HUD" is only corner brackets and a number tag; static grid; focus ring stuck on 05.
+- Built `src/field/` (glyph field + shapes), `FieldStage` (canvas + HUD frame: scene, Jakarta clock, coordinates, depth), `FieldHero` (name drawn in glyphs), `HudWork` (pinned project HUD with expandable callouts). Statement, Steps, Stack, Facts, Notes and Contact now each ask the field for a shape.
+- Fixed while checking at 1440x900 and 390x844: canvas fontStretch reset by `font` (set after); phone name too small (ultra-condensed on narrow boxes); turbine too thin; steps counter stuck on 04 and Work HUD mis-timed (trigger order, fixed with whenBooted + sort); text over glyphs (amps lowered on Steps and Facts).
+- Hidden, not deleted: see HIDDEN.md. Admin untouched.

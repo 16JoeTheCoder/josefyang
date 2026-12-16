@@ -1,0 +1,19 @@
+---
+/** Facts: a two-column ledger of short facts, rows reveal in sequence. */
+interface Props { label: string; title: string; items: { k: string; v: string }[] }
+const { label, title, items } = Astro.props;
+---
+<div class="facts wrap">
+  <div><p class="label label-fire">{label}</p><h2 class="h2" data-m="split" data-split="lines">{title}</h2></div>
+  <dl class="facts-list" data-m="stagger">
+    {items.map((f) => <div class="fact"><dt class="label">{f.k}</dt><dd>{f.v}</dd></div>)}
+  </dl>
+</div>
+<style>
+  .facts { display: grid; grid-template-columns: 5fr 7fr; gap: var(--gutter); align-items: center; }
+  .facts-list { margin: 0; display: grid; }
+  .fact { display: grid; grid-template-columns: 10rem 1fr; gap: 16px; padding-block: clamp(10px, 1.8vh, 18px); border-top: 1px solid var(--rule); align-items: baseline; }
+  .fact:last-child { border-bottom: 1px solid var(--rule); }
+  .fact dd { margin: 0; font: 650 clamp(1.05rem, 0.9rem + 0.6vw, 1.5rem)/1.25 var(--font-display); }
+  @media (max-width: 820px) { .facts { grid-template-columns: 1fr; } .fact { grid-template-columns: 7rem 1fr; } }
+</style>

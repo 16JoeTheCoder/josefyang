@@ -187,3 +187,27 @@ What: the token guard was appended after `ON CONFLICT … DO UPDATE SET publishe
 
 ### D46. Review fixes: shared bytes under two leases, small hardening
 What: uploading bytes that match a row still pending under an import lease now clears that lease, so canceling the first import can't delete a file a second import (or a plain upload) also uses; the row becomes an ordinary private upload. `bootstrap?parts=` ignores non-own keys (`__proto__` gave 500). Settings replacement no longer builds a regex from the client id. Sitemap omits `lastmod` when unknown. Known, unchanged: an admin can write any media `key` into a draft (admin is trusted; pre-existing for every save); the sitemap uses the request origin, so a workers.dev host would list its own URLs.
+
+### D47. All-dark site, warm graphite with fire as light
+What: one dark system (DESIGN.md, src/styles/dark.css) for every rebuilt page. Orange-red is light (lamp glows, accents), never a gradient fill. Old light pages keep their CSS until rebuilt.
+
+### D48. Projects are code kits, not D1 rows
+What: each project is a folder in src/projects/ (project.ts + PAGE.md, optional bespoke Page.astro), found by import.meta.glob. Every project can have its own animation without a page builder. The home no longer renders the D1 home layout; the old builds tables stay for history and are listed in the admin as "Legacy project records".
+
+### D49. Samples behind one switch, empty sections hide themselves
+What: `SHOW_SAMPLES` ("1" now, "0" after approval). Section blocks take `when` and render nothing when it is empty, so home grows as real projects arrive.
+
+### D50. Notebook for write-ups, AI builds the page
+What: admin Projects = notes table with rev-checked autosave and snapshots (always before a big delete, a status change or a restore; otherwise every 2 minutes; last 200 kept). Export for AI zips PROMPT.md, BRIEF.md, images, PAGE-SPEC.md, the block catalogue and the template. Notes never publish anything by themselves.
+
+### D51. The glyph field replaces radial gradients on the home
+What: one fixed canvas (`src/field/`) draws the page in code glyphs. Ambient heat bloom + the section's shape + pointer heat, ripples and a scanline. Each section asks for a shape (`data-field`). Why: Josef found the radial fire gradient generic and liked moduskill's ASCII field; this goes further by drawing his name and each project out of glyphs, live. The `<h1>` stays real text (visually hidden only while the field runs).
+
+### D52. Projects as a vertical HUD, not a sideways floor
+What: `HudWork` pins one viewport and steps through projects with snap. The field draws each project's shape; four callouts (kind, status, stack, first spec) expand on click. Why: the old floor hero scrolled sideways against the wheel, mixed clip-art styles and repeated the name on every slide. Vertical scrub keeps the "space you walk through" idea without fighting the scroll.
+
+### D53. Hide, don't delete
+What: replaced home parts stay in the repo and are listed in HIDDEN.md; the old home is served at /legacy/home only with SHOW_LEGACY=1. Admin gets no new work until Josef's admin framework lands.
+
+### D54. Scenes register through whenBooted
+What: block scripts with their own ScrollTriggers call `whenBooted(fn)` (motion.ts), then everything is sorted and refreshed in page order. Why: a pin created before the pins above it was measured too high, so the Work HUD and the steps counter fired at the wrong scroll.

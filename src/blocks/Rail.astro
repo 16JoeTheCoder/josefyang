@@ -1,0 +1,31 @@
+---
+/** Rail: pinned horizontal track of project cards. Vertical scroll drives it sideways; counter + bar track progress. */
+import type { ProjectMeta } from "../projects/types";
+import ProjectCard from "./ProjectCard.astro";
+interface Props { label: string; title: string; count: string; items: ProjectMeta[]; cta: string; all?: { href: string; label: string } }
+const { label, title, count, items, cta, all } = Astro.props;
+---
+<div class="rail" data-m="rail">
+  <div class="wrap rail-head">
+    <div><p class="label label-fire">{label}</p><h2 class="h2">{title}</h2></div>
+    <div class="rail-count"><span class="rail-num" data-rail-index>01</span><span class="label">{count}</span></div>
+  </div>
+  <div class="rail-track" data-rail-track>
+    {items.map((p, i) => <ProjectCard p={p} i={i} total={items.length} cta={cta} />)}
+    {all && <a class="rail-all" href={all.href}><span class="h3">{all.label}</span><span aria-hidden="true">→</span></a>}
+  </div>
+  <div class="wrap"><div class="rail-bar"><span data-rail-progress></span></div></div>
+</div>
+<style>
+  .rail { min-height: 100svh; display: flex; flex-direction: column; justify-content: center; gap: clamp(20px, 4vh, 40px); padding-block: calc(var(--nav-h) + 12px) 32px; overflow: hidden; }
+  .rail-head { display: flex; justify-content: space-between; align-items: end; gap: 24px; }
+  .rail-count { display: grid; justify-items: end; gap: 4px; }
+  .rail-num { font: 860 clamp(2.5rem, 6vw, 5rem)/0.9 var(--font-display); font-stretch: 125%; color: var(--fire); font-variant-numeric: tabular-nums; }
+  .rail-track { display: flex; gap: clamp(20px, 3vw, 48px); padding-inline: var(--margin); width: 100%; overflow-x: auto; scrollbar-width: none; will-change: transform; }
+  html.motion .rail-track { overflow: visible; }
+  .rail-all { flex: 0 0 auto; width: min(22rem, 60vw); display: grid; place-content: center; gap: 12px; border: 1px dashed var(--rule); border-radius: var(--radius); text-decoration: none; text-align: center; font-size: 2rem; }
+  .rail-all:hover { border-color: var(--fire); color: var(--fire); }
+  .rail-bar { height: 2px; background: var(--rule); }
+  .rail-bar span { display: block; height: 100%; background: var(--fire); transform: scaleX(0); transform-origin: 0 50%; }
+  @media (max-width: 720px) { .rail-head { align-items: start; flex-direction: column; } .rail-count { justify-items: start; } }
+</style>

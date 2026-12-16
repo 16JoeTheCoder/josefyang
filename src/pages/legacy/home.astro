@@ -1,0 +1,17 @@
+---
+/**
+ * The old home (desk "floor" hero with five builds, then the D1 section layout), kept as it was on main.
+ * Hidden: it answers 404 unless SHOW_LEGACY is "1" (wrangler var or .dev.vars). See HIDDEN.md.
+ */
+import { env } from "cloudflare:workers";
+import Base from "../../layouts/Base.astro";
+import { views } from "../../core/views/home";
+import RenderSections from "../../core/RenderSections.astro";
+import { loadPageData } from "../../core/db";
+if (env.SHOW_LEGACY !== "1") return new Response(null, { status: 404 });
+const { data, sections } = await loadPageData(env.DB, Astro.locals.mode, "home");
+---
+<Base settings={data.settings} pageKey="home" active="home">
+  <meta slot="head" name="robots" content="noindex" />
+  <RenderSections page="home" sections={sections} data={data} views={views} />
+</Base>

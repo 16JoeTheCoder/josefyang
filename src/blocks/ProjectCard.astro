@@ -1,0 +1,30 @@
+---
+/** ProjectCard: cover, index, title, one line. Used by Rail and the projects index. */
+import type { ProjectMeta } from "../projects/types";
+import Cover from "./Cover.astro";
+interface Props { p: ProjectMeta; i: number; total: number; cta: string }
+const { p, i, total, cta } = Astro.props;
+---
+<article class="pc" data-rail-item>
+  <a href={`/projects/${p.slug}`} class="pc-link" aria-label={`${p.title}: ${cta}`}>
+    <div class="pc-art"><div class="pc-art-in" data-rail-art><Cover cover={p.cover} /></div></div>
+    <div class="pc-meta">
+      <span class="label">{String(i + 1).padStart(2, "0")} / {String(total).padStart(2, "0")}</span>
+      <span class="label">{p.kind} · {p.year}</span>
+      {p.sample && <span class="sample-badge">Sample</span>}
+    </div>
+    <h3 class="h3">{p.title}</h3>
+    <p class="pc-sum">{p.summary}</p>
+  </a>
+</article>
+<style>
+  .pc { flex: 0 0 auto; width: min(36rem, 78vw); }
+  .pc-link { display: grid; gap: 14px; text-decoration: none; color: inherit; }
+  .pc-art { aspect-ratio: 4 / 3; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--rule); max-height: 52svh; }
+  .pc-art-in { width: 116%; height: 100%; margin-left: -8%; transition: transform 0.8s var(--ease-out); }
+  .pc-link:hover .pc-art-in { transform: scale(1.04); }
+  .pc-meta { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .pc-sum { color: var(--text-2); max-width: 44ch; }
+  .pc-link:hover .h3 { color: var(--fire); }
+  .h3 { transition: color 0.3s var(--ease-out); }
+</style>

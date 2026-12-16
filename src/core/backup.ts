@@ -9,7 +9,7 @@
  */
 export const TABLES = [
   "templates", "pages", "builds", "games", "devlog_taxonomy", "devlog", "milestones", "media", "media_usage", "settings", "versions",
-  "schedules", "slug_aliases", "public_files", "catalog_order", "health",
+  "schedules", "slug_aliases", "public_files", "catalog_order", "health", "notes", "note_revisions",
 ] as const;
 const KEEP = 8;
 

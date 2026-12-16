@@ -1,0 +1,50 @@
+---
+/**
+ * Monolith (bespoke). Shows the plug-in path: reuse template blocks, add one custom scene.
+ * Custom scene "Focus": pinned; desktop windows fly out, the slab rises, the timer runs with scroll. Spec: PAGE.md.
+ */
+import type { ProjectKit, ProjectMeta } from "../types";
+import ProjectHero from "../../blocks/ProjectHero.astro";
+import Section from "../../blocks/Section.astro";
+import Specs from "../../blocks/Specs.astro";
+import Chapters from "../../blocks/Chapters.astro";
+import Log from "../../blocks/Log.astro";
+import NextProject from "../../blocks/NextProject.astro";
+interface Props { kit: ProjectKit; next?: ProjectMeta }
+const { kit, next } = Astro.props;
+const { meta, body } = kit;
+const wins = ["Chat", "Mail", "Video", "News", "Music", "Notes"];
+---
+<ProjectHero p={meta} back="All work" />
+<Section label="Overview"><Specs intro={body!.intro} items={body!.specs} label="Specs" /></Section>
+<section class="fx" aria-label="Focus mode demo" data-fx>
+  <div class="fx-stage">
+    {wins.map((w, i) => <div class="fx-win" data-fx-win style={`--i:${i}`}><span class="label">{w}</span></div>)}
+    <div class="fx-slab" data-fx-slab><span class="label label-fire">Focus</span><span class="fx-time" data-fx-time>25:00</span></div>
+  </div>
+  <p class="wrap fx-cap label">Scroll to start a session</p>
+</section>
+<Section when={body?.sections ?? []} fit={false}><Chapters items={body!.sections} /></Section>
+<Section when={body?.log ?? []} fit={false}><Log label="Build log" title="How it went" items={body!.log} failedLabel="Failed" /></Section>
+<NextProject p={next} label="Next project" />
+
+<script>
+  import { gsap, reduced } from "../../blocks/motion";
+  const fx = document.querySelector<HTMLElement>("[data-fx]");
+  if (fx && !reduced()) {
+    const time = fx.querySelector<HTMLElement>("[data-fx-time]")!;
+    const clock = { s: 25 * 60 };
+    const tl = gsap.timeline({ scrollTrigger: { trigger: fx, start: "top top", end: "+=180%", pin: true, scrub: 0.6 } });
+    tl.to(fx.querySelectorAll("[data-fx-win]"), { x: (i) => (i % 2 ? 1 : -1) * innerWidth * 0.7, y: (i) => (i - 2.5) * 40, rotate: (i) => (i % 2 ? 8 : -8), autoAlpha: 0, stagger: 0.05, ease: "power2.in" }, 0)
+      .fromTo(fx.querySelector("[data-fx-slab]"), { scaleY: 0.18, scaleX: 0.6 }, { scaleY: 1, scaleX: 1, ease: "expo.inOut", duration: 1 }, 0.2)
+      .to(clock, { s: 0, ease: "none", duration: 1.4, onUpdate: () => { const s = Math.round(clock.s); time.textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; } }, 0.6);
+  }
+</script>
+<style>
+  .fx { min-height: 100svh; display: grid; grid-template-rows: 1fr auto; padding-block: calc(var(--nav-h) + 16px) 24px; overflow: hidden; }
+  .fx-stage { position: relative; display: grid; place-items: center; }
+  .fx-win { position: absolute; width: min(240px, 40vw); aspect-ratio: 4 / 3; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--rule); padding: 10px; left: calc(8% + (var(--i) * 15%)); top: calc(12% + (var(--i) * 9%) - (var(--i) * var(--i) * 1.2%)); }
+  .fx-slab { position: relative; z-index: 2; width: min(520px, 80vw); height: min(62svh, 560px); border-radius: 12px; background: var(--ground); border: 1px solid var(--fire-45); box-shadow: 0 0 120px var(--fire-20); display: grid; place-content: center; justify-items: center; gap: 8px; transform-origin: 50% 100%; }
+  .fx-time { font: 860 clamp(4rem, 12vw, 9rem)/0.9 var(--font-display); font-stretch: 125%; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; }
+  .fx-cap { text-align: center; }
+</style>

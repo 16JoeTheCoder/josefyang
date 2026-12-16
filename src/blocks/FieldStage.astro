@@ -1,0 +1,59 @@
+---
+/**
+ * FieldStage: the fixed glyph-field canvas plus a minimal HUD frame (corner ticks, scene readout, Jakarta clock,
+ * scroll depth). Put it once at the top of a page; sections opt in with data-field="shape" (src/field/).
+ * Without JS the canvas stays empty and every page still reads normally.
+ */
+interface Props { place?: string; coords?: string }
+const { place = "JKT", coords = "6.11°S 106.74°E" } = Astro.props;
+---
+<div class="fs" aria-hidden="true">
+  <canvas class="fs-canvas" data-field-canvas></canvas>
+  <div class="fs-veil"></div>
+  <div class="fs-hud">
+    <span class="fs-tick fs-tl"></span><span class="fs-tick fs-tr"></span><span class="fs-tick fs-bl"></span><span class="fs-tick fs-br"></span>
+    <p class="fs-read fs-read-l"><span data-hud-scene>00</span> <span data-hud-label>BOOT</span></p>
+    <p class="fs-read fs-read-c">{place} <span data-hud-clock>--:--:--</span> · {coords}</p>
+    <p class="fs-read fs-read-r">DEPTH <span data-hud-depth>000</span></p>
+  </div>
+</div>
+<style>
+  .fs { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+  .fs-canvas { width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1.2s var(--ease-out); }
+  :global(html.field-on) .fs-canvas { opacity: 1; }
+  /* keeps body text readable where it sits over glyphs */
+  .fs-veil { position: absolute; inset: 0; background: radial-gradient(120% 90% at 0% 100%, rgb(11 11 10 / 0.55), transparent 60%); }
+  .fs-hud { position: absolute; inset: calc(var(--nav-h) + 4px) clamp(12px, 2vw, 24px) clamp(12px, 2vw, 20px); font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.12em; color: var(--muted); }
+  .fs-tick { position: absolute; width: 14px; height: 14px; border: 1px solid var(--fire); opacity: 0.7; }
+  .fs-tl { top: 0; left: 0; border-width: 1px 0 0 1px; }
+  .fs-tr { top: 0; right: 0; border-width: 1px 1px 0 0; }
+  .fs-bl { bottom: 0; left: 0; border-width: 0 0 1px 1px; }
+  .fs-br { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
+  .fs-read { position: absolute; bottom: 2px; white-space: nowrap; }
+  .fs-read-l { left: 24px; color: var(--fire); }
+  .fs-read-c { left: 50%; translate: -50% 0; }
+  .fs-read-r { right: 24px; }
+  @media (max-width: 700px) { .fs-read-c { display: none; } .fs-read-l { left: 20px; } .fs-read-r { right: 20px; } }
+</style>
+<script>
+  import { mountField, sceneOf } from "../field/field";
+  import { ScrollTrigger } from "../blocks/motion";
+  const canvas = document.querySelector<HTMLCanvasElement>("[data-field-canvas]");
+  if (canvas) {
+    const $ = (k: string) => document.querySelector<HTMLElement>(`[data-hud-${k}]`);
+    const scene = $("scene"), label = $("label"), clock = $("clock"), depth = $("depth");
+    const order = [...document.querySelectorAll<HTMLElement>("[data-field-label]")].map((e) => e.dataset.fieldLabel);
+    const field = mountField(canvas, (el, f) => { if (!el.hasAttribute("data-field-manual")) f.set(sceneOf(el)); });
+    field.onScene = (s) => {
+      if (!s.label) return;
+      if (label) label.textContent = s.label.toUpperCase();
+      if (scene) scene.textContent = String(Math.max(0, order.indexOf(s.label)) + 1).padStart(2, "0");
+    };
+    document.documentElement.classList.add("field-on");
+    const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    const tickClock = () => { if (clock) clock.textContent = fmt.format(new Date()); };
+    tickClock();
+    setInterval(tickClock, 1000);
+    ScrollTrigger.create({ start: 0, end: "max", onUpdate: (st) => { if (depth) depth.textContent = String(Math.round(st.progress * 100)).padStart(3, "0"); } });
+  }
+</script>

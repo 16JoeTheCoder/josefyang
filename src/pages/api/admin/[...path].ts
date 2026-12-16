@@ -31,6 +31,7 @@ import { dashboardSummary } from "../../../core/dashboard";
 import { seoReport } from "../../../core/seo";
 import { PAGE_ROUTES_PUBLIC, catalogPostUrl, hostOf, type Review } from "../../../core/review";
 import { devlogRefs as devlogDocRefs } from "../../../core/publishing";
+import { createNote, listNotes, notePatch, noteHistory, patchNote, readNote, readRevision, restoreRevision, trashNote } from "../../../core/notebook";
 
 type Ctx = APIContext;
 const db = () => env.DB;
@@ -1244,6 +1245,24 @@ function analyticsInfo(ctx: Ctx) {
 
 type Handler = (ctx: Ctx, m: RegExpMatchArray) => Promise<Response> | Response;
 const routes: [string, RegExp, Handler][] = [
+  // Notebook (admin "Projects")
+  ["GET", /^notebook$/, async (c) => json({ notes: await listNotes(db(), c.url.searchParams.get("trash") === "1") })],
+  ["POST", /^notebook$/, async (c) => {
+    const b = await optBody(c, z.object({ title: z.string().max(140).default(""), body: z.string().max(200_000).default("") }));
+    return isResp(b) ? b : json({ note: await createNote(db(), b.title, b.body) }, 201);
+  }],
+  ["GET", /^notebook\/([\w-]+)$/, async (_c, m) => { const n = await readNote(db(), m[1]!); return n ? json({ note: n }) : fail(404, "Not found"); }],
+  ["PATCH", /^notebook\/([\w-]+)$/, async (c, m) => {
+    const b = await body(c, notePatch);
+    if (isResp(b)) return b;
+    const r = await patchNote(db(), m[1]!, b);
+    if (!r) return fail(404, "Not found");
+    return "conflict" in r ? json({ error: "This project changed in another tab.", note: r.conflict }, 409) : json(r);
+  }],
+  ["DELETE", /^notebook\/([\w-]+)$/, async (c, m) => { await trashNote(db(), m[1]!, c.url.searchParams.get("restore") !== "1"); return json({ ok: true }); }],
+  ["GET", /^notebook\/([\w-]+)\/history$/, async (_c, m) => json({ revisions: await noteHistory(db(), m[1]!) })],
+  ["GET", /^notebook\/([\w-]+)\/history\/(\d+)$/, async (_c, m) => { const r = await readRevision(db(), m[1]!, Number(m[2])); return r ? json({ revision: r }) : fail(404, "Not found"); }],
+  ["POST", /^notebook\/([\w-]+)\/history\/(\d+)\/restore$/, async (_c, m) => { const n = await restoreRevision(db(), m[1]!, Number(m[2])); return n ? json({ note: n }) : fail(404, "Not found"); }],
   ["GET", /^bootstrap$/, (c) => bootstrap(c)],
   ["GET", /^seo$/, async (c) => json(await seoReport(db(), { origin: c.url.origin, gameHost: env.GAME_HOST || undefined }))],
   ["GET", /^dashboard$/, async (c) => { await releaseNow(c); return json(await dashboardSummary(db())); }],

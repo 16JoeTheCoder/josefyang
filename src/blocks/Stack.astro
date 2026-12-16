@@ -1,0 +1,28 @@
+---
+/** Stack: sticky cards that pile up; each one dims and shrinks as the next slides over it. */
+interface Item { name: string; kind: string; text: string; href?: string }
+interface Props { label: string; title: string; items: Item[]; open: string; glow?: boolean }
+const { label, title, items, open, glow = true } = Astro.props;
+---
+<div class="stk wrap" data-m="stack">
+  <div class="stk-head"><p class="label label-fire">{label}</p><h2 class="h2">{title}</h2></div>
+  {items.map((it, i) => (
+    <article class="stk-card" data-stack-card style={`--i:${i}`}>
+      {glow && <div class="stk-glow" aria-hidden="true"></div>}
+      <span class="stk-n" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+      <p class="label">{it.kind}</p>
+      <h3 class="stk-name">{it.name}</h3>
+      <p class="lead">{it.text}</p>
+      {it.href && <a class="btn btn-fire" href={it.href} rel="noopener" target="_blank" data-m="magnetic">{open} {it.name} <span aria-hidden="true">↗</span></a>}
+    </article>
+  ))}
+</div>
+<style>
+  .stk { display: grid; gap: 24px; padding-block: calc(var(--nav-h) + 24px) 12svh; }
+  .stk-head { min-height: 30svh; display: grid; align-content: end; gap: 16px; }
+  .stk-card { position: sticky; top: calc(var(--nav-h) + 24px + var(--i) * 18px); min-height: calc(100svh - var(--nav-h) - 72px); border-radius: calc(var(--radius) * 2); background: var(--surface); border: 1px solid var(--rule); padding: clamp(24px, 5vw, 64px); display: grid; align-content: end; gap: 18px; overflow: hidden; transform-origin: 50% 0; }
+  .stk-glow { position: absolute; inset: -20% -20% auto auto; width: 70%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--fire-20), var(--ground-0)); pointer-events: none; }
+  .stk-n { position: absolute; top: clamp(16px, 3vw, 40px); right: clamp(20px, 4vw, 56px); font: 860 clamp(5rem, 14vw, 12rem)/0.8 var(--font-display); font-stretch: 125%; color: var(--surface-2); }
+  .stk-name { position: relative; font: 860 clamp(3.5rem, 10vw, 9rem)/0.85 var(--font-display); font-stretch: 125%; letter-spacing: -0.045em; }
+  .stk-card .btn { justify-self: start; }
+</style>

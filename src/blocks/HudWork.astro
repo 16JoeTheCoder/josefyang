@@ -1,0 +1,162 @@
+---
+/**
+ * HudWork: the "projects on the floor" idea, done vertically. One pinned viewport; scrolling steps through projects
+ * (with snap). The glyph field draws each project's shape on the right, and HUD callouts sit around it. Each callout
+ * expands to explain itself (the Iron Man HUD brief, kept minimal). Reduced motion: one plain viewport per project.
+ */
+import type { ProjectKit } from "../projects/types";
+interface Props { label: string; items: ProjectKit[]; open: string; more: string }
+const { label, items, open, more } = Astro.props;
+const n = items.length;
+const pad = (i: number) => String(i).padStart(2, "0");
+const shapeOf = (k: ProjectKit) => k.meta.field ?? (k.meta.cover.type === "art" ? k.meta.cover.motif : "rings");
+const callouts = (k: ProjectKit) => {
+  const m = k.meta, b = k.body;
+  const last = b?.log.at(-1);
+  return [
+    { k: "Kind", v: m.kind, more: m.summary },
+    { k: "Status", v: `${m.status}, ${m.year}`, more: last ? `${last.date}: ${last.text}` : `${m.status} in ${m.year}.` },
+    { k: "Stack", v: m.stack.slice(0, 2).join(" + ") + (m.stack.length > 2 ? ` +${m.stack.length - 2}` : ""), more: m.stack.join(", ") },
+    { k: b?.specs[0]?.k ?? "Specs", v: b?.specs[0]?.v ?? "On the page", more: b ? b.specs.map((s) => `${s.k}: ${s.v}`).join(". ") : m.summary },
+  ];
+};
+---
+<div class="hw" data-hw data-field-manual data-field="none" data-field-label="Work" style={`--n:${n}`}>
+  <div class="hw-stage">
+    {items.map((k, i) => (
+      <article class="hw-panel" data-hw-panel data-shape={shapeOf(k)} aria-label={k.meta.title}>
+        <div class="wrap hw-grid">
+          <div class="hw-text">
+            <p class="label label-fire hw-count"><span>{label}</span> <span class="hw-of">{pad(i + 1)} / {pad(n)}</span></p>
+            <h2 class="hw-title" data-hw-title>{k.meta.title}</h2>
+            <p class="lead hw-sum" data-hw-fade>{k.meta.summary}</p>
+            <a class="btn btn-fire" href={`/projects/${k.meta.slug}`} data-hw-fade data-m="magnetic">{open} <span aria-hidden="true">→</span></a>
+          </div>
+          <ul class="hw-calls" aria-label={more}>
+            {callouts(k).map((c, j) => (
+              <li class={`hw-call hw-call-${j}`} data-hw-call>
+                <button type="button" class="hw-btn" aria-expanded="false" aria-controls={`hw-${i}-${j}`}>
+                  <span class="hw-k">{c.k}</span><span class="hw-v">{c.v}</span><span class="hw-plus" aria-hidden="true">+</span>
+                </button>
+                <p class="hw-more" id={`hw-${i}-${j}`} hidden>{c.more}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </article>
+    ))}
+    <ol class="wrap hw-index" aria-hidden="true">
+      {items.map((k, i) => <li data-hw-dot><span>{pad(i + 1)}</span> {k.meta.title}</li>)}
+    </ol>
+  </div>
+</div>
+<style>
+  .hw-stage { position: relative; }
+  .hw-panel { min-height: 100svh; display: flex; align-items: center; padding-block: calc(var(--nav-h) + 12px) 72px; }
+  .hw-grid { width: 100%; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: var(--gutter); align-items: center; min-height: 66svh; }
+  .hw-text { display: grid; gap: 22px; justify-items: start; max-width: 34rem; }
+  .hw-count { display: flex; gap: 14px; }
+  .hw-of { color: var(--muted); }
+  .hw-title { font: 860 clamp(2.75rem, 1rem + 5.6vw, 6.5rem)/0.9 var(--font-display); font-stretch: 118%; letter-spacing: -0.04em; text-wrap: balance; }
+  .hw-calls { position: relative; align-self: stretch; min-height: 60svh; }
+  .hw-call { position: absolute; display: grid; gap: 8px; max-width: 250px; }
+  .hw-call::before { content: ""; position: absolute; top: 15px; width: 56px; height: 1px; background: var(--fire); opacity: 0.8; }
+  .hw-call-0 { top: 2%; left: 4%; } .hw-call-0::before, .hw-call-2::before { left: calc(100% + 8px); }
+  .hw-call-1 { top: 8%; right: 0; } .hw-call-1::before, .hw-call-3::before { right: calc(100% + 8px); }
+  .hw-call-2 { bottom: 10%; left: 0; }
+  .hw-call-3 { bottom: 2%; right: 4%; }
+  .hw-btn { all: unset; cursor: pointer; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 14px; align-items: baseline; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 8px; background: rgb(11 11 10 / 0.72); backdrop-filter: blur(6px); }
+  .hw-btn:hover, .hw-btn[aria-expanded="true"] { border-color: var(--fire); }
+  .hw-btn:focus-visible { outline: 2px solid var(--fire); outline-offset: 3px; }
+  .hw-k { grid-column: 1 / -1; font: 500 10px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fire); }
+  .hw-v { font: 700 15px/1.25 var(--font-display); color: var(--text); grid-column: 1 / 3; }
+  .hw-plus { font: 500 16px/1 ui-monospace, monospace; color: var(--muted); transition: rotate 0.3s var(--ease-out); }
+  .hw-btn[aria-expanded="true"] .hw-plus { rotate: 45deg; color: var(--fire); }
+  .hw-more { font-size: 14px; line-height: 1.5; color: var(--text-2); padding: 10px 12px; border-left: 1px solid var(--fire); background: rgb(11 11 10 / 0.82); }
+  .hw-index { display: none; }
+
+  /* pinned mode (set by the script when motion is allowed) */
+  .hw.is-pinned .hw-stage { height: 100svh; overflow: hidden; }
+  .hw.is-pinned .hw-panel { position: absolute; inset: 0; visibility: hidden; }
+  .hw.is-pinned .hw-panel.is-on { visibility: visible; }
+  .hw.is-pinned .hw-index { display: flex; position: absolute; left: 0; right: 0; bottom: 44px; gap: 20px; font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .hw-index li { transition: color 0.3s var(--ease-out); }
+  .hw-index li span { color: var(--rule); }
+  .hw-index li.is-on, .hw-index li.is-on span { color: var(--fire); }
+
+  @media (max-width: 899px) {
+    .hw-panel { align-items: end; padding-block: 52svh 84px; }
+    .hw-grid { grid-template-columns: 1fr; min-height: 0; gap: 18px; }
+    .hw-text { gap: 14px; }
+    .hw-title { font-size: clamp(2.25rem, 10vw, 3.25rem); }
+    .hw-sum { font-size: 1.05rem; }
+    .hw-calls { min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .hw-call { position: relative; inset: auto; max-width: none; }
+    .hw-call::before { display: none; }
+    .hw-btn { padding: 7px 10px; }
+    .hw-v { font-size: 13px; }
+    .hw-more { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 3; font-size: 13px; }
+    .hw-call-1 .hw-more, .hw-call-3 .hw-more { left: -100%; }
+    .hw-call-2 .hw-more, .hw-call-3 .hw-more { top: auto; bottom: calc(100% + 6px); }
+    .hw.is-pinned .hw-index { display: none; }
+  }
+</style>
+<script>
+  import { gsap, ScrollTrigger, getLenis, reduced, whenBooted } from "./motion";
+  import { getField } from "../field/field";
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-hw]")) {
+    const panels = [...root.querySelectorAll<HTMLElement>("[data-hw-panel]")];
+    const dots = [...root.querySelectorAll<HTMLElement>("[data-hw-dot]")];
+    const show = (p: HTMLElement) => getField()?.set({ shape: p.dataset.shape ?? "none", box: "right", heat: [0.74, 0.42], label: "Work" });
+
+    // callouts expand in place; opening one closes its neighbours
+    root.addEventListener("click", (e) => {
+      const btn = (e.target as Element).closest<HTMLButtonElement>(".hw-btn");
+      if (!btn) return;
+      const open = btn.getAttribute("aria-expanded") !== "true";
+      btn.closest("[data-hw-panel]")?.querySelectorAll<HTMLButtonElement>(".hw-btn").forEach((b) => {
+        const on = b === btn && open;
+        b.setAttribute("aria-expanded", String(on));
+        const more = document.getElementById(b.getAttribute("aria-controls") ?? "");
+        if (more) more.hidden = !on;
+        if (on && more && !reduced()) gsap.fromTo(more, { autoAlpha: 0, y: -6 }, { autoAlpha: 1, y: 0, duration: 0.35, ease: "power3.out" });
+      });
+    });
+
+    if (reduced() || panels.length < 2) {
+      const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && show(e.target as HTMLElement)), { rootMargin: "-48% 0px -48% 0px" });
+      panels.forEach((p) => io.observe(p));
+      continue;
+    }
+
+    whenBooted(() => {
+      root.classList.add("is-pinned");
+      let at = -1;
+      const enter = (p: HTMLElement, dir: number) => {
+        const title = p.querySelector("[data-hw-title]");
+        gsap.fromTo(title, { yPercent: 60 * dir, autoAlpha: 0, clipPath: "inset(0 0 100% 0)" }, { yPercent: 0, autoAlpha: 1, clipPath: "inset(0 0 0% 0)", duration: 0.8, ease: "expo.out" });
+        gsap.fromTo(p.querySelectorAll("[data-hw-fade]"), { y: 24 * dir, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.7, ease: "expo.out", stagger: 0.06, delay: 0.08 });
+        gsap.fromTo(p.querySelectorAll("[data-hw-call]"), { autoAlpha: 0, scale: 0.92 }, { autoAlpha: 1, scale: 1, duration: 0.6, ease: "expo.out", stagger: 0.07, delay: 0.25 });
+      };
+      const go = (i: number, dir: number) => {
+        if (i === at) return;
+        panels.forEach((p, j) => p.classList.toggle("is-on", j === i));
+        dots.forEach((d, j) => d.classList.toggle("is-on", j === i));
+        enter(panels[i]!, dir);
+        show(panels[i]!);
+        at = i;
+      };
+      const steps = panels.length - 1;
+      const st = ScrollTrigger.create({
+        trigger: root, start: "top top", end: () => `+=${steps * innerHeight * 0.9}`, pin: true, anticipatePin: 1,
+        snap: { snapTo: 1 / steps, duration: { min: 0.25, max: 0.6 }, delay: 0.08, ease: "power2.inOut" },
+        onUpdate: (s) => go(Math.round(s.progress * steps), s.direction),
+        onToggle: (s) => { if (s.isActive) show(panels[Math.max(0, at)]!); },
+      });
+      go(0, 1);
+      // keyboard: the index jumps
+      dots.forEach((d, i) => d.addEventListener("click", () => getLenis()?.scrollTo(st.start + ((st.end - st.start) * i) / steps, { duration: 1 })));
+    });
+  }
+</script>

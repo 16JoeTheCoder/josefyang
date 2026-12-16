@@ -1,0 +1,22 @@
+---
+/** Marquee: an endless row of words that speeds up with scroll velocity. Two rows run opposite ways. */
+interface Props { items: string[] }
+const { items } = Astro.props;
+const half = Math.ceil(items.length / 2);
+const rows = [items, [...items.slice(half), ...items.slice(0, half)]];
+---
+<div class="mq" aria-label={items.join(", ")} role="img">
+  {rows.map((row, r) => (
+    <div class:list={["mq-row", r && "mq-alt"]} data-m="marquee" data-dir={r ? "right" : "left"} data-duration={r ? 34 : 26}>
+      <ul aria-hidden="true">{row.map((w) => <li>{w}<span class="mq-dot">✦</span></li>)}</ul>
+    </div>
+  ))}
+</div>
+<style>
+  .mq { min-height: 72svh; display: flex; flex-direction: column; justify-content: center; gap: 2vh; overflow: hidden; border-block: 1px solid var(--rule); }
+  .mq-row { display: flex; width: max-content; }
+  .mq-row ul { display: flex; flex: 0 0 auto; }
+  .mq-row li { display: flex; align-items: center; gap: 0.4em; padding-right: 0.4em; white-space: nowrap; font: 860 clamp(3.5rem, 11vw, 10rem)/1 var(--font-display); font-stretch: 125%; letter-spacing: -0.04em; text-transform: uppercase; }
+  .mq-alt li { color: transparent; -webkit-text-stroke: 1.5px var(--text-2); font-stretch: 62%; }
+  .mq-dot { color: var(--fire); font-size: 0.35em; -webkit-text-stroke: 0; }
+</style>

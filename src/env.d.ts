@@ -15,6 +15,10 @@ declare namespace Cloudflare {
     DEV_ADMIN_BYPASS?: string;
     /** Hostname of the game hub, e.g. game.josefyang.com. Unset locally: /games is served directly. */
     GAME_HOST?: string;
+    /** "1" = show sample projects (src/projects/*, sample: true). */
+    SHOW_SAMPLES?: string;
+    /** "1" serves hidden legacy pages such as /legacy/home (HIDDEN.md). */
+    SHOW_LEGACY?: string;
   }
 }
 interface Env extends Cloudflare.Env {}

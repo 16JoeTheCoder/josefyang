@@ -251,3 +251,9 @@ Evidence case study template; Dashboard show/hide preference.
 ## Done = Phase 3 ACCEPTANCE (PASS/FAIL/BLOCKED with evidence) + regression + continuation folder.
 
 Status 1 Dec 2026: P0–P5 implemented and verified locally (see log.md, decisions D36–D46). Optional Evidence case study starter and Dashboard show/hide were not built (first to drop). Continuation: `Phase-3-Continuation/` in the session scratchpad. Production rollout pending Josef's go-ahead (migration 0010, then deploy).
+
+# Dark rebuild (16 Dec 2026)
+Phase 1 (this branch): dark system, blocks + motion runtime, project kits and spec, samples, home, admin Notebook + AI export, filler cleanup script. Stop for Josef's approval.
+Round 2 (done): glyph-field home, project HUD, old home hidden at /legacy/home (HIDDEN.md). Admin stays basic until Josef's admin framework.
+Phase 2 (after approval): about, notes/devlog, project index and 404 on the dark layout; admin chrome dark everywhere.
+Phase 3: SHOW_SAMPLES=0, purge live filler (his yes), deploy, then import real projects one kit at a time.
