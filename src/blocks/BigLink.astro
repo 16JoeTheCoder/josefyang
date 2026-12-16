@@ -1,10 +1,10 @@
 ---
 /** BigLink: the contact finale. A giant magnetic link (usually an email) over a fire lamp. */
-interface Props { label: string; title: string; text?: string; href: string; link: string; extra?: { href: string; label: string }[] }
-const { label, title, text, href, link, extra = [] } = Astro.props;
+interface Props { label: string; title: string; text?: string; href: string; link: string; extra?: { href: string; label: string }[]; lamp?: boolean }
+const { label, title, text, href, link, extra = [], lamp = true } = Astro.props;
 ---
 <div class="big" data-m="glow">
-  <div class="big-lamp" aria-hidden="true"></div>
+  {lamp && <div class="big-lamp" aria-hidden="true"></div>}
   <div class="wrap big-in">
     <p class="label label-fire">{label}</p>
     <h2 class="big-title" data-m="split" data-split="chars">{title}</h2>

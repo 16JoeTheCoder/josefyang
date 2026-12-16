@@ -1,14 +1,14 @@
 ---
 /** Stack: sticky cards that pile up; each one dims and shrinks as the next slides over it. */
 interface Item { name: string; kind: string; text: string; href?: string }
-interface Props { label: string; title: string; items: Item[]; open: string }
-const { label, title, items, open } = Astro.props;
+interface Props { label: string; title: string; items: Item[]; open: string; glow?: boolean }
+const { label, title, items, open, glow = true } = Astro.props;
 ---
 <div class="stk wrap" data-m="stack">
   <div class="stk-head"><p class="label label-fire">{label}</p><h2 class="h2">{title}</h2></div>
   {items.map((it, i) => (
     <article class="stk-card" data-stack-card style={`--i:${i}`}>
-      <div class="stk-glow" aria-hidden="true"></div>
+      {glow && <div class="stk-glow" aria-hidden="true"></div>}
       <span class="stk-n" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
       <p class="label">{it.kind}</p>
       <h3 class="stk-name">{it.name}</h3>

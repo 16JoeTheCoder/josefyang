@@ -17,6 +17,12 @@ export function listProjects(showSamples: boolean): ProjectMeta[] {
   return all.filter((k) => showSamples || !k.meta.sample).map((k) => k.meta).sort((a, b) => a.order - b.order || b.year - a.year);
 }
 
+/** Meta plus write-up, for the home HUD (callouts read specs and the log). */
+export function listKits(showSamples: boolean): ProjectKit[] {
+  const order = listProjects(showSamples).map((m) => m.slug);
+  return order.map((slug) => all.find((k) => k.meta.slug === slug)!);
+}
+
 export async function loadProject(slug: string, showSamples: boolean) {
   const kit = all.find((k) => k.meta.slug === slug && (showSamples || !k.meta.sample));
   if (!kit) return null;

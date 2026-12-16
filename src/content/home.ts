@@ -7,6 +7,7 @@ export const home = {
     line: "I build software and hardware to see how ideas hold up in practice.",
     meta: ["Building since October 2026", "Age 17", "AS Physics, Maths, CS"],
     scroll: "Scroll",
+    hint: "Move the pointer, it reacts. Click to ping.",
   },
   statement: {
     label: "Why",
@@ -17,6 +18,7 @@ export const home = {
     title: "Things I built",
     count: (n: number) => `${n} ${n === 1 ? "project" : "projects"}`,
     open: "Open project",
+    more: "Details, tap to expand",
     all: "All projects",
   },
   process: {
@@ -29,6 +31,7 @@ export const home = {
       { title: "Ship and log", text: "It goes out, the notes go in the devlog, and the next version starts from what I learned." },
     ],
   },
+  /** Hidden from the home since 2026-12-16 (kept for later, see HIDDEN.md). */
   disciplines: ["Electronics", "Embedded C", "Python", "TypeScript", "3D printing", "Simulation", "Game dev", "Robotics"],
   tools: {
     label: "Tools I built for myself",

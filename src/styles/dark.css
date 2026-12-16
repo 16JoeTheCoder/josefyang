@@ -100,3 +100,6 @@ html.motion [data-m="reveal"], html.motion [data-m="stagger"] > * { opacity: 0; 
 @media (prefers-reduced-motion: reduce) {
   html.motion [data-m="reveal"], html.motion [data-m="stagger"] > * { opacity: 1; }
 }
+
+/* content sits above the fixed glyph field (blocks/FieldStage.astro) */
+main, .d-foot { position: relative; z-index: 1; }

@@ -254,5 +254,6 @@ Status 1 Dec 2026: P0–P5 implemented and verified locally (see log.md, decisio
 
 # Dark rebuild (16 Dec 2026)
 Phase 1 (this branch): dark system, blocks + motion runtime, project kits and spec, samples, home, admin Notebook + AI export, filler cleanup script. Stop for Josef's approval.
+Round 2 (done): glyph-field home, project HUD, old home hidden at /legacy/home (HIDDEN.md). Admin stays basic until Josef's admin framework.
 Phase 2 (after approval): about, notes/devlog, project index and 404 on the dark layout; admin chrome dark everywhere.
 Phase 3: SHOW_SAMPLES=0, purge live filler (his yes), deploy, then import real projects one kit at a time.

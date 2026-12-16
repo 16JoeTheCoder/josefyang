@@ -1,10 +1,10 @@
 ---
 /** Statement: a pinned paragraph whose words light up as you scroll, with a lamp behind it. */
-interface Props { label?: string; text: string; len?: string }
-const { label, text, len = "140%" } = Astro.props;
+interface Props { label?: string; text: string; len?: string; glow?: boolean }
+const { label, text, len = "140%", glow = true } = Astro.props;
 ---
 <div class="stmt wrap" data-pin data-pin-len={len}>
-  <div class="stmt-glow" data-pin-glow aria-hidden="true"></div>
+  {glow && <div class="stmt-glow" data-pin-glow aria-hidden="true"></div>}
   {label && <p class="label label-fire">{label}</p>}
   <p class="stmt-text" data-m="scrub-words">{text}</p>
 </div>

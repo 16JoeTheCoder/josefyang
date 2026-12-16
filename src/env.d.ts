@@ -17,6 +17,8 @@ declare namespace Cloudflare {
     GAME_HOST?: string;
     /** "1" = show sample projects (src/projects/*, sample: true). */
     SHOW_SAMPLES?: string;
+    /** "1" serves hidden legacy pages such as /legacy/home (HIDDEN.md). */
+    SHOW_LEGACY?: string;
   }
 }
 interface Env extends Cloudflare.Env {}

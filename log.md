@@ -76,3 +76,9 @@ Newest at the bottom. Read this first every session.
 - Filler: removed dev-placeholders from `db:seed:local`; `scripts/purge-filler.sql` for live D1 waits for Josef's yes.
 - Tests 283 pass, astro check 0 errors, build passes.
 - Next (after Josef approves): about, notes/devlog, project index pages on the dark layout; then SHOW_SAMPLES=0 and deploy.
+
+## 2026-12-16 · Round 2: glyph field home
+- Critique of the old desk hero (screenshots 1-5): sideways scroll fights the wheel and needs an instruction line; the floor is half-committed (coffee and paper only on slide 1, then flat clip-art gears, a toy rover, a turbine on the "Solar" slide); mixed perspectives; name and tagline repeat on every slide; the "HUD" is only corner brackets and a number tag; static grid; focus ring stuck on 05.
+- Built `src/field/` (glyph field + shapes), `FieldStage` (canvas + HUD frame: scene, Jakarta clock, coordinates, depth), `FieldHero` (name drawn in glyphs), `HudWork` (pinned project HUD with expandable callouts). Statement, Steps, Stack, Facts, Notes and Contact now each ask the field for a shape.
+- Fixed while checking at 1440x900 and 390x844: canvas fontStretch reset by `font` (set after); phone name too small (ultra-condensed on narrow boxes); turbine too thin; steps counter stuck on 04 and Work HUD mis-timed (trigger order, fixed with whenBooted + sort); text over glyphs (amps lowered on Steps and Facts).
+- Hidden, not deleted: see HIDDEN.md. Admin untouched.

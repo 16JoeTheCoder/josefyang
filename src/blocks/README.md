@@ -52,3 +52,11 @@ Motion is declared with `data-m` attributes and run by `motion.ts`, so a block w
 | progress | page progress bar | |
 
 Custom scenes: `import { gsap, ScrollTrigger, SplitText, reduced } from "../../blocks/motion"`.
+
+
+## Glyph field (home)
+- `FieldStage`: fixed canvas + HUD frame (scene number, label, Jakarta clock, coords, scroll depth). Put it once at the top of a page.
+- `FieldHero`: the name drawn in glyphs; the real `<h1>` stays for screen readers and search.
+- `HudWork`: pinned project HUD. One viewport, snaps per project, the field draws each project's shape (`field` in project.ts, else its cover motif), four callouts expand on click.
+- `Section` takes `field`, `fieldBox`, `fieldHeat`, `fieldAmp`: the field switches to that shape when the section reaches mid-screen. Shapes live in `src/field/shapes.ts` (name, wave, rings, turbine, bars, grid, slab, radar, none).
+- Blocks that make their own ScrollTriggers wrap them in `whenBooted(fn)` from `motion.ts`, so every trigger is sorted and refreshed in page order.

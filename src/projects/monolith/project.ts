@@ -4,7 +4,7 @@ export default {
   meta: {
     slug: "monolith", title: "Monolith", sample: true, order: 1, year: 2026, kind: "Software", status: "Built",
     summary: "Sample project. A focus overlay that blacks out everything but the one window you chose.",
-    cover: { type: "art", motif: "grid", seed: 11 }, stack: ["Electron", "TypeScript"],
+    cover: { type: "art", motif: "grid", seed: 11 }, field: "slab", stack: ["Electron", "TypeScript"],
   },
   body: {
     intro: "Sample write-up for layout only. Pick a window. Everything else goes dark until the timer ends.",

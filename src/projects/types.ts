@@ -16,6 +16,8 @@ export interface ProjectMeta {
   /** true = a design sample. Hidden when SHOW_SAMPLES is not "1". */
   sample?: boolean;
   cover: ProjectCover;
+  /** Glyph field shape on the home page (src/field/shapes.ts). Defaults to the cover motif. */
+  field?: string;
   stack: string[];
 }
 

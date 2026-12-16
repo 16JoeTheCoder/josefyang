@@ -146,7 +146,9 @@ const behaviours: Record<string, (el: HTMLElement) => void> = {
       trigger: row, start: "top 60%", end: "bottom 60%",
       onToggle(st) {
         row.classList.toggle("is-on", st.isActive);
-        if (st.isActive && num) gsap.fromTo(num, { yPercent: 40, autoAlpha: 0 }, { yPercent: 0, autoAlpha: 1, duration: 0.6, ease: "expo.out", onStart: () => { num.textContent = String(i + 1).padStart(2, "0"); } });
+        if (!st.isActive || !num) return;
+        num.textContent = String(i + 1).padStart(2, "0");
+        gsap.fromTo(num, { yPercent: 40, autoAlpha: 0 }, { yPercent: 0, autoAlpha: 1, duration: 0.6, ease: "expo.out", overwrite: true });
       },
     }));
     if (fill) gsap.fromTo(fill, { scaleY: 0 }, { scaleY: 1, ease: "none", scrollTrigger: { trigger: rows[0] ?? el, endTrigger: rows.at(-1) ?? el, start: "top 60%", end: "bottom 60%", scrub: true } });
@@ -188,11 +190,28 @@ export function initMotion(root: Document | HTMLElement = document) {
   }
 }
 
-/** Boot once per page: smooth scroll, then blocks, then a refresh after fonts settle. */
+/**
+ * Blocks with their own scripts (HudWork, project pages) register scenes here, so every ScrollTrigger is created after
+ * the shared ones and refreshed in page order. Otherwise a pin lower down is measured before the pins above it exist.
+ */
+const queue: (() => void)[] = [];
+let booted = false;
+const settle = () => { if (!reduced()) { ScrollTrigger.sort(); ScrollTrigger.refresh(); } };
+export function whenBooted(fn: () => void) {
+  if (!booted) return void queue.push(fn);
+  fn();
+  settle();
+}
+
+/** Boot once per page: smooth scroll, then blocks, then queued scenes, then a refresh after fonts settle. */
 export function boot() {
-  if (reduced()) return;
-  document.documentElement.classList.add("motion");
-  smooth();
-  initMotion();
-  document.fonts?.ready.then(() => ScrollTrigger.refresh());
+  if (!reduced()) {
+    document.documentElement.classList.add("motion");
+    smooth();
+    initMotion();
+  }
+  booted = true;
+  queue.splice(0).forEach((fn) => fn());
+  settle();
+  document.fonts?.ready.then(settle);
 }
