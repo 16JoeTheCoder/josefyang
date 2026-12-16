@@ -24,6 +24,7 @@ type Loader = () => Promise<{ default: FunctionComponent<WsProps> }>;
 const LOADERS: Record<Workspace, Loader> = {
   dashboard: () => import("./ws/DashboardWs"),
   pages: () => import("./ws/Pages"),
+  notebook: () => import("./ws/Notebook"),
   projects: () => import("./ws/Projects"),
   blog: () => import("./ws/Blog"),
   games: () => import("./ws/GamesWs"),
@@ -36,7 +37,7 @@ const LOADERS: Record<Workspace, Loader> = {
 const PRIMARY: { ws: Workspace; to: string; label: string }[] = [
   { ws: "dashboard", to: "dashboard", label: "Dashboard" },
   { ws: "pages", to: "page/home", label: "Pages" },
-  { ws: "projects", to: "builds", label: "Projects" },
+  { ws: "notebook", to: "notebook", label: "Projects" },
   { ws: "blog", to: "devlog", label: "Blog / Devlog" },
   { ws: "games", to: "games", label: "Games" },
   { ws: "media", to: "media", label: "Media" },
@@ -46,7 +47,7 @@ const PRIMARY: { ws: Workspace; to: string; label: string }[] = [
 
 const MORE: { title: string; items: [string, string][] }[] = [
   { title: "Pages", items: [["page/home", "Home"], ["page/projects", "Projects page"], ["page/failures", "Failures"], ["page/devlog", "Devlog archive"], ["page/entry", "Devlog entry layout"], ["page/about", "About"], ["page/games", "Games journey"], ["milestones", "About timeline"]] },
-  { title: "Projects", items: [["builds", "All projects"], ["placement", "Home placement"], ["templates", "Templates"]] },
+  { title: "Projects", items: [["notebook", "Write-ups"], ["builds", "Legacy project records"], ["placement", "Home placement"], ["templates", "Templates"]] },
   { title: "Games", items: [["games", "Catalog"], ["journey", "Main Games journey"], ["gamehub", "Player catalog copy"]] },
   { title: "Site", items: [["settings", "Settings"], ["checklist", "Publish checklist"], ["health", "Health"]] },
 ];

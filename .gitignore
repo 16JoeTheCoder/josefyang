@@ -10,3 +10,4 @@ playwright-report/
 .DS_Store
 dist-packs/
 .claude/worktrees/
+dist-demo/

@@ -1,0 +1,11 @@
+---
+/** Section: one viewport-tall scene. `when={false}` renders nothing, so empty content hides itself (auto mode). */
+interface Props { id?: string; when?: unknown; fit?: boolean; class?: string; pin?: string; label?: string }
+const { id, when = true, fit = true, class: cls, pin, label } = Astro.props;
+const show = Array.isArray(when) ? when.length > 0 : !!when;
+---
+{show && (
+  <section id={id} class:list={[fit && "sec", cls]} data-pin={pin ? "" : undefined} data-pin-len={pin} aria-label={label}>
+    <slot />
+  </section>
+)}

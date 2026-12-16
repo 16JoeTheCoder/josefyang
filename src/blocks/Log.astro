@@ -1,0 +1,30 @@
+---
+/** Log: a build timeline. The spine draws with scroll; failed entries are marked in fire. */
+interface Props { label: string; title: string; items: { date: string; text: string; failed?: boolean }[]; failedLabel: string }
+const { label, title, items, failedLabel } = Astro.props;
+---
+<div class="lg wrap">
+  <div><p class="label label-fire">{label}</p><h2 class="h2">{title}</h2></div>
+  <div class="lg-body">
+    <span class="lg-spine" aria-hidden="true" data-m="grow" data-start="top 70%" data-end="bottom 60%"></span>
+    <ol class="lg-list">
+      {items.map((e) => (
+        <li class:list={["lg-item", e.failed && "lg-failed"]} data-m="reveal">
+          <span class="label">{e.date}{e.failed && <b> · {failedLabel}</b>}</span>
+          <p>{e.text}</p>
+        </li>
+      ))}
+    </ol>
+  </div>
+</div>
+<style>
+  .lg { display: grid; grid-template-columns: 4fr 8fr; gap: var(--gutter); padding-block: 12svh; }
+  .lg-body { position: relative; padding-left: 32px; }
+  .lg-spine { position: absolute; left: 0; top: 0; z-index: 1; width: 2px; height: 100%; background: var(--fire); transform-origin: 50% 0; }
+  .lg-body::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--rule); }
+  .lg-list { display: grid; gap: clamp(28px, 6vh, 56px); }
+  .lg-item { display: grid; gap: 6px; }
+  .lg-item p { font-size: var(--fs-lead); line-height: 1.45; max-width: 44ch; }
+  .lg-failed b { color: var(--fire); font-weight: inherit; }
+  @media (max-width: 820px) { .lg { grid-template-columns: 1fr; } }
+</style>

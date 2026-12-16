@@ -1,0 +1,78 @@
+---
+/**
+ * The dark site shell (DESIGN.md). Lenis + GSAP boot once here; blocks opt in with data-m attributes.
+ * No ClientRouter: every page is a full load, so pinned scenes never leak between pages.
+ */
+import "../styles/dark.css";
+import type { SiteSettings } from "../core/settings";
+import { site as copy } from "../content/site";
+interface Props { settings: SiteSettings; title?: string; description?: string; active?: string }
+const { settings, title, description, active } = Astro.props;
+const seoTitle = settings.seo.title.value;
+const fullTitle = title ? `${title}, ${seoTitle}` : seoTitle;
+const desc = description || settings.seo.description.value;
+const email = settings.contacts.email.value;
+const socials = (["github", "instagram", "youtube", "linkedin"] as const)
+  .map((k) => ({ href: settings.contacts[k], label: settings.contacts[`${k}Label`].value }))
+  .filter((s) => s.href && s.label);
+const year = new Date().getFullYear();
+---
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={desc} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={desc} />
+    <meta name="theme-color" content="#0B0B0A" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    {Astro.locals.mode === "draft" && <meta name="robots" content="noindex" />}
+    <slot name="head" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{copy.skip}</a>
+    <div class="d-progress" data-m="progress" aria-hidden="true"></div>
+    <header class="d-nav">
+      <a href="/" class="d-mark" aria-label={copy.home}>JY</a>
+      <nav aria-label={copy.navLabel}>
+        <ul>
+          {copy.nav.map((l) => <li><a href={l.href} aria-current={active === l.id ? "page" : undefined}>{l.label}</a></li>)}
+        </ul>
+      </nav>
+      <a href="#contact" class="d-nav-cta" data-m="magnetic">{copy.navCta}</a>
+    </header>
+    <main id="main" tabindex="-1"><slot /></main>
+    <footer class="d-foot wrap">
+      <p class="label">{copy.footLead}</p>
+      <div class="d-foot-row">
+        {email && <a href={`mailto:${email}`}>{email}</a>}
+        {socials.map((s) => <a href={s.href} rel="me noopener" target="_blank">{s.label}</a>)}
+      </div>
+      <p class="d-foot-small">© {year} Josef Yang. {copy.footSmall}</p>
+    </footer>
+    <script>
+      import { boot } from "../blocks/motion";
+      boot();
+    </script>
+  </body>
+</html>
+
+<style>
+  .d-progress { position: fixed; inset: 0 0 auto; height: 2px; background: var(--fire); transform-origin: 0 50%; transform: scaleX(0); z-index: 60; }
+  .d-nav { position: fixed; inset: 0 0 auto; z-index: 50; height: var(--nav-h); display: flex; align-items: center; gap: 24px; padding-inline: var(--margin); background: linear-gradient(var(--ground-80), transparent); }
+  .d-mark { font: 860 22px/1 var(--font-display); font-stretch: 125%; color: var(--text); text-decoration: none; letter-spacing: -0.02em; }
+  .d-nav nav { margin-left: auto; }
+  .d-nav ul { display: flex; gap: 28px; list-style: none; margin: 0; padding: 0; }
+  .d-nav ul a { font: 600 var(--fs-label)/1 var(--font-display); font-stretch: 75%; text-transform: uppercase; letter-spacing: 0.14em; color: var(--text-2); text-decoration: none; transition: color 0.2s var(--ease-out); }
+  .d-nav ul a:hover, .d-nav ul a[aria-current="page"] { color: var(--text); }
+  .d-nav-cta { font: 700 var(--fs-label)/1 var(--font-display); font-stretch: 75%; text-transform: uppercase; letter-spacing: 0.14em; color: var(--ink-on-fire); background: var(--fire); padding: 12px 16px; border-radius: 999px; text-decoration: none; }
+  @media (max-width: 720px) { .d-nav nav { display: none; } .d-nav-cta { margin-left: auto; } }
+  .d-foot { padding-block: 72px 40px; border-top: 1px solid var(--rule); display: grid; gap: 20px; }
+  .d-foot-row { display: flex; flex-wrap: wrap; gap: 12px 28px; }
+  .d-foot-row a { color: var(--text); text-decoration: none; font: 700 clamp(18px, 2vw, 24px)/1.2 var(--font-display); }
+  .d-foot-row a:hover { color: var(--fire); }
+  .d-foot-small { color: var(--muted); font-size: 13px; margin: 0; }
+</style>

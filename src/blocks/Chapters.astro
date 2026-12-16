@@ -1,0 +1,19 @@
+---
+/** Chapters: numbered write-up sections. The chapter title sticks while its text scrolls past. */
+interface Props { items: { title: string; text: string }[] }
+const { items } = Astro.props;
+---
+<div class="ch wrap">
+  {items.map((c, i) => (
+    <section class="ch-row">
+      <div class="ch-side"><span class="label label-fire">{String(i + 1).padStart(2, "0")}</span><h2 class="h3">{c.title}</h2></div>
+      <div class="ch-text" data-m="reveal">{c.text.split(/\n\n+/).map((para) => <p>{para}</p>)}</div>
+    </section>
+  ))}
+</div>
+<style>
+  .ch-row { display: grid; grid-template-columns: 4fr 8fr; gap: var(--gutter); padding-block: clamp(48px, 10vh, 120px); border-top: 1px solid var(--rule); }
+  .ch-side { position: sticky; top: calc(var(--nav-h) + 24px); align-self: start; display: grid; gap: 12px; }
+  .ch-text { display: grid; gap: 1.1em; font-size: var(--fs-lead); line-height: 1.5; color: var(--text-2); max-width: 46ch; }
+  @media (max-width: 720px) { .ch-row { grid-template-columns: 1fr; } .ch-side { position: relative; top: 0; } }
+</style>

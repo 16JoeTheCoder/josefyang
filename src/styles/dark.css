@@ -1,0 +1,102 @@
+/* Dark system v2 (DESIGN.md). Loaded only by layouts/Dark.astro, so old light pages are untouched until rebuilt. */
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/archivo.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+@font-face { font-family: "Zen Kaku Gothic New"; src: url("/fonts/zen-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Zen Kaku Gothic New"; src: url("/fonts/zen-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
+:root {
+  --ground: #0b0b0a;
+  --surface: #141412;
+  --surface-2: #1c1c19;
+  --rule: #2a2925;
+  --text: #edeae3;
+  --text-2: #b4b0a6;
+  --muted: #8c887f;
+  --fire: #ff5a1f;
+  --ember: #e0281c;
+  --ink-on-fire: #0b0b0a;
+  --fire-08: rgb(255 90 31 / 0.08);
+  --fire-20: rgb(255 90 31 / 0.2);
+  --fire-45: rgb(255 90 31 / 0.45);
+  --ember-30: rgb(224 40 28 / 0.3);
+  --ground-0: rgb(11 11 10 / 0);
+  --ground-80: rgb(11 11 10 / 0.8);
+
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Zen Kaku Gothic New", "Helvetica Neue", Arial, sans-serif;
+  --fs-label: 0.8125rem;
+  --fs-body: 1.0625rem;
+  --fs-lead: clamp(1.25rem, 1rem + 1vw, 1.75rem);
+  --fs-h3: clamp(1.5rem, 1.1rem + 1.4vw, 2.25rem);
+  --fs-h2: clamp(2.5rem, 1.2rem + 5.4vw, 6.5rem);
+  --fs-giant: clamp(4rem, 0.5rem + 14.5vw, 15rem);
+
+  --margin: clamp(20px, 5vw, 72px);
+  --gutter: clamp(16px, 2vw, 28px);
+  --max: 1440px;
+  --radius: 14px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --nav-h: 64px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--ground); color: var(--text); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+html.lenis, html.lenis body { height: auto; }
+.lenis.lenis-smooth { scroll-behavior: auto !important; }
+.lenis.lenis-stopped { overflow: hidden; }
+body { margin: 0; font: 400 var(--fs-body)/1.6 var(--font-body); background: var(--ground); overflow-x: clip; }
+::selection { background: var(--fire); color: var(--ink-on-fire); }
+img, svg, video { display: block; max-width: 100%; }
+a { color: inherit; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+h1, h2, h3, p, figure { margin: 0; }
+:focus-visible { outline: 2px solid var(--fire); outline-offset: 3px; border-radius: 4px; }
+
+/* film grain over everything, very faint */
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 90; opacity: 0.05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.wrap { width: 100%; max-width: var(--max); margin-inline: auto; padding-inline: var(--margin); }
+.label {
+  font: 600 var(--fs-label)/1.2 var(--font-display); font-stretch: 75%; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
+}
+.label-fire { color: var(--fire); }
+.h2 { font: 820 var(--fs-h2)/0.92 var(--font-display); font-stretch: 112%; letter-spacing: -0.035em; text-wrap: balance; }
+.h3 { font: 760 var(--fs-h3)/1.05 var(--font-display); font-stretch: 108%; letter-spacing: -0.02em; }
+.lead { font-size: var(--fs-lead); line-height: 1.45; color: var(--text-2); max-width: 40ch; text-wrap: pretty; }
+.fire { color: var(--fire); }
+.skip-link { position: absolute; left: -9999px; top: 8px; z-index: 100; background: var(--fire); color: var(--ink-on-fire); padding: 8px 14px; border-radius: 999px; }
+.skip-link:focus { left: 8px; }
+
+/* one viewport per section */
+.sec { position: relative; min-height: 100svh; display: flex; flex-direction: column; justify-content: center; padding-block: calc(var(--nav-h) + 24px) 48px; }
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gutter); margin-bottom: clamp(24px, 4vh, 48px); }
+
+/* buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 999px; text-decoration: none;
+  font: 650 0.9375rem/1 var(--font-display); font-stretch: 100%; letter-spacing: 0.01em;
+  border: 1px solid var(--rule); color: var(--text); background: var(--surface);
+  transition: background-color 0.25s var(--ease-out), border-color 0.25s var(--ease-out), color 0.25s var(--ease-out);
+}
+.btn:hover { border-color: var(--fire-45); }
+.btn-fire { background: var(--fire); color: var(--ink-on-fire); border-color: var(--fire); }
+.btn-fire:hover { background: var(--text); border-color: var(--text); }
+
+.sample-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; border: 1px dashed var(--fire-45);
+  font: 650 0.6875rem/1 var(--font-display); font-stretch: 75%; letter-spacing: 0.16em; text-transform: uppercase; color: var(--fire);
+}
+
+/* JS-only initial states (so no-JS and reduced motion always show content) */
+html.motion [data-m="reveal"], html.motion [data-m="stagger"] > * { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  html.motion [data-m="reveal"], html.motion [data-m="stagger"] > * { opacity: 1; }
+}

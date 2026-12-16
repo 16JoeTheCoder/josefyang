@@ -1,0 +1,33 @@
+---
+/** ProjectHero: title, sample badge, meta strip, and a full-bleed cover that clips in and drifts. */
+import type { ProjectMeta } from "../projects/types";
+import Cover from "./Cover.astro";
+interface Props { p: ProjectMeta; back: string }
+const { p, back } = Astro.props;
+---
+<div class="ph">
+  <div class="wrap ph-top">
+    <a href="/#work" class="label ph-back">← {back}</a>
+    {p.sample && <span class="sample-badge">Sample project, for design only</span>}
+    <h1 class="ph-title" data-m="split" data-split="chars" data-immediate>{p.title}</h1>
+    <ul class="ph-meta" data-m="stagger">
+      <li><span class="label">Kind</span>{p.kind}</li>
+      <li><span class="label">Year</span>{p.year}</li>
+      <li><span class="label">Status</span>{p.status}</li>
+      <li><span class="label">Stack</span>{p.stack.join(", ")}</li>
+    </ul>
+  </div>
+  <div class="ph-art" data-m="clip"><div class="ph-art-in" data-m="parallax" data-speed="0.25"><Cover cover={p.cover} alt={p.cover.type === "image" ? p.cover.alt : ""} draw /></div></div>
+</div>
+<style>
+  .ph { min-height: 100svh; display: grid; grid-template-rows: auto 1fr; gap: 24px; padding-top: calc(var(--nav-h) + 16px); }
+  .ph-top { display: grid; gap: 16px; justify-items: start; }
+  .ph-back { text-decoration: none; }
+  .ph-back:hover { color: var(--fire); }
+  .ph-title { font: 860 clamp(3.5rem, 1rem + 10vw, 11rem)/0.84 var(--font-display); font-stretch: 125%; letter-spacing: -0.045em; text-wrap: balance; }
+  .ph-meta { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gutter); width: 100%; border-top: 1px solid var(--rule); padding-top: 14px; }
+  .ph-meta li { display: grid; align-content: start; gap: 4px; font: 650 1rem/1.3 var(--font-display); }
+  .ph-art { margin-inline: var(--margin); border-radius: var(--radius) var(--radius) 0 0; overflow: hidden; min-height: 36svh; border: 1px solid var(--rule); border-bottom: 0; }
+  .ph-art-in { height: 130%; margin-top: -10%; }
+  @media (max-width: 720px) { .ph-meta { grid-template-columns: 1fr 1fr; } }
+</style>

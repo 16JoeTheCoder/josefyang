@@ -26,11 +26,12 @@ export function replaceQuery(path: string, params: Record<string, string | numbe
 }
 
 /** Workspace each route belongs to (drives the top navigation and which chunk loads). */
-export type Workspace = "dashboard" | "pages" | "projects" | "blog" | "games" | "media" | "seo" | "analytics" | "settings";
+export type Workspace = "dashboard" | "pages" | "notebook" | "projects" | "blog" | "games" | "media" | "seo" | "analytics" | "settings";
 export function workspaceOf(kind: string): Workspace {
   switch (kind) {
     case "dashboard": case "": return "dashboard";
     case "page": case "pages": case "milestones": return "pages";
+    case "notebook": return "notebook";
     case "builds": case "build": case "placement": case "templates": return "projects";
     case "devlog": case "entry": case "blog": return "blog";
     case "games": case "game": case "gamehub": case "journey": return "games";

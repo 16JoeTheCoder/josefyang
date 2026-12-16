@@ -1,0 +1,17 @@
+---
+/** One project page, from its kit in src/projects/<slug>/. Bespoke Page.astro if present, else the template. */
+import { env } from "cloudflare:workers";
+import Dark from "../../layouts/Dark.astro";
+import { loadPageData } from "../../core/db";
+import { loadProject, nextProject, samplesOn } from "../../projects";
+const slug = Astro.params.slug ?? "";
+const show = samplesOn(env.SHOW_SAMPLES);
+const found = await loadProject(slug, show);
+if (!found) return new Response(null, { status: 404 });
+const { data } = await loadPageData(env.DB, Astro.locals.mode, { sections: [] });
+const Page = found.Page as (props: Record<string, unknown>) => unknown;
+---
+<Dark settings={data.settings} title={found.kit.meta.title} description={found.kit.meta.summary} active="work">
+  {found.kit.meta.sample && <meta slot="head" name="robots" content="noindex" />}
+  <Page kit={found.kit} next={nextProject(slug, show)} />
+</Dark>

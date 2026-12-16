@@ -1,0 +1,27 @@
+---
+/** NoteList: the latest devlog posts as big rows with date and read time. */
+interface Note { href: string; title: string; excerpt: string; date: string; minutes?: number | null }
+interface Props { label: string; title: string; items: Note[]; all?: { href: string; label: string } }
+const { label, title, items, all } = Astro.props;
+const fmt = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+---
+<div class="notes wrap">
+  <div class="sec-head"><div><p class="label label-fire">{label}</p><h2 class="h2">{title}</h2></div>{all && <a class="btn" href={all.href}>{all.label}</a>}</div>
+  <ul class="notes-list" data-m="stagger">
+    {items.map((n) => (
+      <li><a href={n.href} class="note">
+        <span class="label">{fmt(n.date)}{n.minutes ? ` · ${n.minutes} min` : ""}</span>
+        <span class="h3">{n.title}</span>
+        <span class="note-ex">{n.excerpt}</span>
+        <span class="note-arrow" aria-hidden="true">→</span>
+      </a></li>
+    ))}
+  </ul>
+</div>
+<style>
+  .note { display: grid; grid-template-columns: 10rem 1fr 1fr auto; gap: var(--gutter); align-items: baseline; padding-block: clamp(16px, 3vh, 28px); border-top: 1px solid var(--rule); text-decoration: none; transition: color 0.3s var(--ease-out); }
+  .note:hover { color: var(--fire); }
+  .note-ex { color: var(--text-2); }
+  .note-arrow { font-size: 1.5rem; }
+  @media (max-width: 820px) { .note { grid-template-columns: 1fr auto; } .note .label { grid-column: 1 / -1; } .note-ex { display: none; } }
+</style>

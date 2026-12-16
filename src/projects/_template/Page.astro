@@ -1,0 +1,22 @@
+---
+/**
+ * Default project page. Any project folder without its own Page.astro renders with this.
+ * Order: hero → intro + specs → chapters → build log → next project. Empty parts hide themselves.
+ * Copy a project folder and add a Page.astro next to project.ts to go bespoke (see ../PAGE-SPEC.md).
+ */
+import type { ProjectKit, ProjectMeta } from "../types";
+import Section from "../../blocks/Section.astro";
+import ProjectHero from "../../blocks/ProjectHero.astro";
+import Specs from "../../blocks/Specs.astro";
+import Chapters from "../../blocks/Chapters.astro";
+import Log from "../../blocks/Log.astro";
+import NextProject from "../../blocks/NextProject.astro";
+interface Props { kit: ProjectKit; next?: ProjectMeta }
+const { kit, next } = Astro.props;
+const { meta, body } = kit;
+---
+<ProjectHero p={meta} back="All work" />
+<Section when={body?.intro} label="Overview"><Specs intro={body!.intro} items={body!.specs} label="Specs" /></Section>
+<Section when={body?.sections ?? []} fit={false}><Chapters items={body!.sections} /></Section>
+<Section when={body?.log ?? []} fit={false}><Log label="Build log" title="How it went" items={body!.log} failedLabel="Failed" /></Section>
+<NextProject p={next} label="Next project" />

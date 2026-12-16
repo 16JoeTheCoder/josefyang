@@ -1,0 +1,26 @@
+---
+/** BigLink: the contact finale. A giant magnetic link (usually an email) over a fire lamp. */
+interface Props { label: string; title: string; text?: string; href: string; link: string; extra?: { href: string; label: string }[] }
+const { label, title, text, href, link, extra = [] } = Astro.props;
+---
+<div class="big" data-m="glow">
+  <div class="big-lamp" aria-hidden="true"></div>
+  <div class="wrap big-in">
+    <p class="label label-fire">{label}</p>
+    <h2 class="big-title" data-m="split" data-split="chars">{title}</h2>
+    {text && <p class="lead" data-m="reveal">{text}</p>}
+    <a class="big-link" href={href} data-m="magnetic" data-pull="0.12">{link}</a>
+    {extra.length > 0 && <ul class="big-extra">{extra.map((e) => <li><a href={e.href} rel="me noopener" target="_blank">{e.label} ↗</a></li>)}</ul>}
+  </div>
+</div>
+<style>
+  .big { --gx: 50; --gy: 60; position: relative; min-height: 100svh; display: flex; align-items: center; overflow: hidden; }
+  .big-lamp { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(50vmax 50vmax at calc(var(--gx) * 1%) calc(var(--gy) * 1%), var(--fire-45), var(--ember-30) 32%, var(--ground-0) 64%); }
+  .big-in { position: relative; display: grid; gap: clamp(16px, 3vh, 28px); }
+  .big-title { font: 860 var(--fs-giant)/0.82 var(--font-display); font-stretch: 125%; letter-spacing: -0.045em; }
+  .big-link { justify-self: start; font: 760 clamp(1.4rem, 0.6rem + 3.4vw, 3.75rem)/1.1 var(--font-display); font-stretch: 100%; color: var(--text); text-decoration: underline; text-decoration-color: var(--fire); text-decoration-thickness: 3px; text-underline-offset: 0.18em; overflow-wrap: anywhere; }
+  .big-link:hover { color: var(--fire); }
+  .big-extra { display: flex; flex-wrap: wrap; gap: 12px 28px; }
+  .big-extra a { text-decoration: none; color: var(--text-2); font: 650 1rem/1 var(--font-display); }
+  .big-extra a:hover { color: var(--text); }
+</style>

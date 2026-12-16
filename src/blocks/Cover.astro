@@ -1,0 +1,30 @@
+---
+/** Cover: generative art for a project with no photo yet. Motif + seed give each project its own look. */
+import type { ProjectCover } from "../projects/types";
+interface Props { cover: ProjectCover; alt?: string; draw?: boolean }
+const { cover, alt = "", draw = false } = Astro.props;
+const n = (i: number) => ((Math.sin((cover.seed ?? 1) * 99 + i * 12.9898) * 43758.5453) % 1 + 1) % 1;
+---
+{cover.type === "image" ? <img class="cov" src={cover.src} alt={cover.alt} loading="lazy" decoding="async" /> : (
+  <svg class="cov" viewBox="0 0 400 300" role={alt ? "img" : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : "true"} data-m={draw ? "draw" : undefined} preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <radialGradient id={`g${cover.seed}`} cx={`${30 + n(1) * 40}%`} cy={`${35 + n(2) * 30}%`} r="70%">
+        <stop offset="0" stop-color="var(--fire)" stop-opacity="0.55" />
+        <stop offset="0.45" stop-color="var(--ember)" stop-opacity="0.18" />
+        <stop offset="1" stop-color="var(--ground)" stop-opacity="0" />
+      </radialGradient>
+    </defs>
+    <rect width="400" height="300" fill="var(--surface)" />
+    <rect width="400" height="300" fill={`url(#g${cover.seed})`} />
+    <g fill="none" stroke="var(--text)" stroke-opacity="0.55" stroke-width="1.2">
+      {cover.motif === "rings" && Array.from({ length: 9 }, (_, i) => <circle cx="200" cy="150" r={18 + i * 17 + n(i) * 6} />)}
+      {cover.motif === "wave" && Array.from({ length: 11 }, (_, i) => <path d={`M0 ${70 + i * 16} ${Array.from({ length: 21 }, (_, x) => `L${x * 20} ${70 + i * 16 + Math.sin(x * 0.6 + i * 0.5) * (10 + n(i) * 14)}`).join(" ")}`} />)}
+      {cover.motif === "bars" && Array.from({ length: 40 }, (_, i) => { const h = 20 + Math.abs(Math.sin(i * 0.45)) * 160 * (0.4 + n(i) * 0.6); return <line x1={20 + i * 9.2} x2={20 + i * 9.2} y1={150 - h / 2} y2={150 + h / 2} />; })}
+      {cover.motif === "grid" && Array.from({ length: 8 }, (_, r) => Array.from({ length: 11 }, (_, c) => <rect x={22 + c * 33} y={28 + r * 33} width="22" height="22" rx="3" stroke-opacity={n(r * 11 + c) > 0.82 ? 1 : 0.35} stroke={n(r * 11 + c) > 0.82 ? "var(--fire)" : undefined} />))}
+      {cover.motif === "turbine" && Array.from({ length: 5 }, (_, i) => { const x = 50 + i * 75, b = 230 - n(i) * 40; return <g><line x1={x} y1={b} x2={x} y2="300" />{[0, 120, 240].map((a) => <line x1={x} y1={b} x2={x + Math.cos(((a + i * 23) * Math.PI) / 180) * 52} y2={b + Math.sin(((a + i * 23) * Math.PI) / 180) * 52} />)}</g>; })}
+    </g>
+  </svg>
+)}
+<style>
+  .cov { width: 100%; height: 100%; object-fit: cover; }
+</style>

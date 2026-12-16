@@ -1,0 +1,20 @@
+---
+/** NextProject: a full-viewport link to the next project in order. */
+import type { ProjectMeta } from "../projects/types";
+interface Props { p?: ProjectMeta; label: string }
+const { p, label } = Astro.props;
+---
+{p && (
+  <a class="nx" href={`/projects/${p.slug}`} data-m="glow">
+    <span class="nx-lamp" aria-hidden="true"></span>
+    <span class="wrap nx-in"><span class="label label-fire">{label}</span><span class="nx-title">{p.title} <span aria-hidden="true">→</span></span><span class="lead">{p.summary}</span></span>
+  </a>
+)}
+<style>
+  .nx { --gx: 50; --gy: 50; position: relative; min-height: 70svh; display: flex; align-items: center; text-decoration: none; border-top: 1px solid var(--rule); overflow: hidden; }
+  .nx-lamp { position: absolute; inset: 0; background: radial-gradient(40vmax 40vmax at calc(var(--gx) * 1%) calc(var(--gy) * 1%), var(--fire-20), var(--ground-0) 70%); opacity: 0; transition: opacity 0.5s var(--ease-out); }
+  .nx:hover .nx-lamp { opacity: 1; }
+  .nx-in { position: relative; display: grid; gap: 16px; }
+  .nx-title { font: 860 clamp(3rem, 1rem + 8vw, 9rem)/0.86 var(--font-display); font-stretch: 125%; letter-spacing: -0.045em; }
+  .nx:hover .nx-title { color: var(--fire); }
+</style>

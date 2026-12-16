@@ -1,0 +1,15 @@
+---
+/** Statement: a pinned paragraph whose words light up as you scroll, with a lamp behind it. */
+interface Props { label?: string; text: string; len?: string }
+const { label, text, len = "140%" } = Astro.props;
+---
+<div class="stmt wrap" data-pin data-pin-len={len}>
+  <div class="stmt-glow" data-pin-glow aria-hidden="true"></div>
+  {label && <p class="label label-fire">{label}</p>}
+  <p class="stmt-text" data-m="scrub-words">{text}</p>
+</div>
+<style>
+  .stmt { position: relative; min-height: 100svh; display: flex; flex-direction: column; justify-content: center; gap: 28px; padding-block: var(--nav-h) 40px; }
+  .stmt-text { position: relative; font: 780 clamp(2rem, 0.9rem + 4.2vw, 5.25rem)/1.02 var(--font-display); font-stretch: 108%; letter-spacing: -0.03em; max-width: 22ch; text-wrap: balance; }
+  .stmt-glow { position: absolute; width: 70vmin; aspect-ratio: 1; right: 4%; top: 50%; translate: 0 -50%; border-radius: 50%; background: radial-gradient(closest-side, var(--fire-45), var(--ember-30) 45%, var(--ground-0)); filter: blur(30px); opacity: 0.6; pointer-events: none; }
+</style>

@@ -1,11 +1,44 @@
 ---
+/**
+ * Home (DESIGN.md section map). Built from blocks, not the D1 page layout. Sections with no content hide themselves:
+ * no projects → no Work rail, no published posts → no Notes.
+ */
 import { env } from "cloudflare:workers";
-import Base from "../layouts/Base.astro";
-import { views } from "../core/views/home";
-import RenderSections from "../core/RenderSections.astro";
+import Dark from "../layouts/Dark.astro";
 import { loadPageData } from "../core/db";
-const { data, sections } = await loadPageData(env.DB, Astro.locals.mode, "home");
+import { listProjects, samplesOn } from "../projects";
+import { home as c } from "../content/home";
+import Section from "../blocks/Section.astro";
+import Hero from "../blocks/Hero.astro";
+import Statement from "../blocks/Statement.astro";
+import Rail from "../blocks/Rail.astro";
+import Steps from "../blocks/Steps.astro";
+import Marquee from "../blocks/Marquee.astro";
+import Stack from "../blocks/Stack.astro";
+import Facts from "../blocks/Facts.astro";
+import NoteList from "../blocks/NoteList.astro";
+import BigLink from "../blocks/BigLink.astro";
+const { data } = await loadPageData(env.DB, Astro.locals.mode, { sections: [], needs: { devlog: { limit: 3 } } });
+const s = data.settings;
+const projects = listProjects(samplesOn(env.SHOW_SAMPLES));
+const notes = data.devlog.map((e) => ({ href: `/devlog/${e.slug}`, title: e.title, excerpt: e.excerpt, date: e.date, minutes: e.readMinutes }));
+const toolUrl = { chronos: s.contacts.chronosUrl, fuse: s.contacts.fuseUrl };
+const tools = c.tools.items.map((t) => ({ ...t, href: toolUrl[t.key] || undefined }));
+const email = s.contacts.email.value;
+const socials = (["github", "instagram", "youtube", "linkedin"] as const).map((k) => ({ href: s.contacts[k], label: s.contacts[`${k}Label`].value })).filter((x) => x.href && x.label);
 ---
-<Base settings={data.settings} pageKey="home" active="home">
-  <RenderSections page="home" sections={sections} data={data} views={views} />
-</Base>
+<Dark settings={s} active="home">
+  <Section fit={false} label="Intro"><Hero {...c.hero} /></Section>
+  <Section id="why" fit={false} label={c.statement.label}><Statement label={c.statement.label} text={c.statement.text} /></Section>
+  <Section id="work" when={projects} fit={false} label={c.work.label}>
+    <Rail label={c.work.label} title={c.work.title} count={c.work.count(projects.length)} items={projects} cta={c.work.open} />
+  </Section>
+  <Section id="process" fit={false} label={c.process.label}><Steps {...c.process} /></Section>
+  <Section fit={false} label="Disciplines"><Marquee items={c.disciplines} /></Section>
+  <Section id="tools" fit={false} label={c.tools.label}><Stack label={c.tools.label} title={c.tools.title} items={tools} open={c.tools.open} /></Section>
+  <Section id="facts" label={c.facts.label}><Facts {...c.facts} /></Section>
+  <Section id="notes" when={notes} label={c.notes.label}><NoteList label={c.notes.label} title={c.notes.title} items={notes} all={{ href: "/devlog", label: c.notes.all }} /></Section>
+  <Section id="contact" fit={false} when={email} label={c.contact.label}>
+    <BigLink label={c.contact.label} title={c.contact.title} text={c.contact.text} href={`mailto:${email}`} link={email} extra={socials} />
+  </Section>
+</Dark>
