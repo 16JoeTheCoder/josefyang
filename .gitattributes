@@ -1,0 +1,7 @@
+# Keep LF in the repo and in every checkout (Windows included), so generated files and tests match.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.woff2 binary
+*.mp4 binary

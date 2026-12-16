@@ -82,3 +82,6 @@ Newest at the bottom. Read this first every session.
 - Built `src/field/` (glyph field + shapes), `FieldStage` (canvas + HUD frame: scene, Jakarta clock, coordinates, depth), `FieldHero` (name drawn in glyphs), `HudWork` (pinned project HUD with expandable callouts). Statement, Steps, Stack, Facts, Notes and Contact now each ask the field for a shape.
 - Fixed while checking at 1440x900 and 390x844: canvas fontStretch reset by `font` (set after); phone name too small (ultra-condensed on narrow boxes); turbine too thin; steps counter stuck on 04 and Work HUD mis-timed (trigger order, fixed with whenBooted + sort); text over glyphs (amps lowered on Steps and Facts).
 - Hidden, not deleted: see HIDDEN.md. Admin untouched.
+
+## 2026-12-16 · Windows test fix
+- Josef saw 1 failing test on Windows (authoring prompt): CRLF checkout vs LF output. Added .gitattributes (LF) and made withModuleReference keep the doc's line endings. Checked by converting the doc to CRLF locally: test passes; 283 pass on LF.
